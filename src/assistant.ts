@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import Max from "max-api";
 import { createBridgeServer } from "./bridge-server.ts";
 import { lineParser, type StreamEvent, statusFor } from "./claude-stream.ts";
-import { encodeText, UI_IN, type UIInSelector } from "./types/protocol.ts";
+import { encodeText, UI_IN, type UIInSelector } from "./ui-protocol.ts";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 // In dev: scriptDir = .../src — go up. After build: scriptDir = .../code — go up.
@@ -17,7 +17,11 @@ const UI_URL = `file://${join(PROJECT_ROOT, "ui", "index.html")}`;
 
 // One claude run at a time; it resumes the same session.
 let running = false;
-const TIMEOUT_MS = 120_000;
+const CLAUDE_TIMEOUT_MS = 120_000;
+
+const BRIDGE_FIRST_PORT = 7474;
+const BRIDGE_PORT_ATTEMPTS = 20;
+const BRIDGE_TIMEOUT_MS = 10_000;
 
 // Continues the same Claude session across prompts so the agent remembers
 // prior messages. Reset by the "clear" handler.
@@ -34,15 +38,16 @@ const SYSTEM_PROMPT = [
 
 // Build PATH that includes common Mac install locations for claude and bun.
 // node.script inherits a stripped env from Max, so we add the usual locations.
-const extraPaths = [
-	`${process.env.HOME}/.local/bin`,
-	`${process.env.HOME}/.bun/bin`,
+const HOME = process.env["HOME"] ?? "";
+const CLI_PATH = [
+	`${HOME}/.local/bin`,
+	`${HOME}/.bun/bin`,
 	"/opt/homebrew/bin",
 	"/usr/local/bin",
 	"/usr/bin",
 	"/bin",
-];
-const ENRICHED_PATH = [...extraPaths, process.env.PATH ?? ""].join(":");
+	process.env["PATH"] ?? "",
+].join(":");
 
 // Text payloads go through encodeText so multi-word strings survive Max's
 // atom boundary (the jweb side reassembles via decodeText).
@@ -58,8 +63,8 @@ function setStatus(text: string): void {
 	sendText(UI_IN.status, text);
 }
 
-// Every run ends here exactly once: report an error (if any) and unlock the chat.
-function finish(error?: string): void {
+// Every run ends here exactly once: report the error (if any) and unlock the chat.
+function finish(error: string | null): void {
 	running = false;
 	setBusy(false);
 	if (error) {
@@ -93,33 +98,34 @@ function claudeArgs(prompt: string): string[] {
 	return [...args, "--session-id", currentSessionId];
 }
 
-// Error reported by the "result" event of the current run (shown on close).
-let resultError: string | undefined;
-
-function handleEvent(ev: StreamEvent): void {
+// Shows progress and the final answer; returns the error of a failed run, else null.
+function handleEvent(ev: StreamEvent): string | null {
 	const status = statusFor(ev);
 	if (status) setStatus(status);
-	if (ev.type !== "result") return;
-	if (ev.is_error) {
-		resultError = `Claude error: ${ev.result ?? "(no message)"}`;
-		return;
-	}
-	// Keep session_id from Claude in case it differs (forked session, etc).
-	currentSessionId = ev.session_id;
+	if (ev.type !== "result") return null;
+	if (ev.isError) return `Claude error: ${ev.result ?? "(no message)"}`;
+	// Keep the session id from Claude in case it differs (forked session, etc).
+	currentSessionId = ev.sessionId ?? currentSessionId;
 	const text = ev.result?.trim() ?? "";
 	if (text) sendText(UI_IN.appendAssistant, text);
+	return null;
 }
 
 function spawnClaude(prompt: string): void {
-	resultError = undefined;
+	let resultError: string | null = null; // from the "result" event; reported on close
 	let timedOut = false;
 	const child = spawn("claude", claudeArgs(prompt), {
 		cwd: PROJECT_ROOT,
-		env: { ...process.env, PATH: ENRICHED_PATH },
+		env: { ...process.env, PATH: CLI_PATH },
 	});
 	child.stdin.end(); // prevent "No stdin data received" warning
 
-	const feed = lineParser(handleEvent, (line, e) => Max.post(`stream parse error: ${e}; line=${line.slice(0, 200)}`));
+	const feed = lineParser(
+		(ev) => {
+			resultError = handleEvent(ev) ?? resultError;
+		},
+		(line, e) => Max.post(`stream parse error: ${e}; line=${line.slice(0, 200)}`),
+	);
 	child.stdout.on("data", (chunk: Buffer) => feed(chunk.toString()));
 	child.stderr.on("data", (chunk: Buffer) => {
 		const line = chunk.toString().trim();
@@ -129,14 +135,14 @@ function spawnClaude(prompt: string): void {
 	const timer = setTimeout(() => {
 		timedOut = true;
 		child.kill("SIGTERM");
-	}, TIMEOUT_MS);
+	}, CLAUDE_TIMEOUT_MS);
 
 	child.on("close", (code: number | null) => {
 		clearTimeout(timer);
-		if (timedOut) finish(`Claude timed out after ${TIMEOUT_MS / 1000}s`);
+		if (timedOut) finish(`Claude timed out after ${CLAUDE_TIMEOUT_MS / 1000}s`);
 		else if (resultError) finish(resultError);
 		else if (code !== 0) finish(`Claude exited with code ${code}`);
-		else finish();
+		else finish(null);
 	});
 	// Spawn failure: "close" never follows.
 	child.on("error", (err: Error) => {
@@ -150,7 +156,7 @@ function joinArgs(args: unknown[]): string {
 	return args.map(String).join(" ");
 }
 
-const bridge = createBridgeServer((json) => Max.outlet("bridge", "command", json));
+const bridge = createBridgeServer((json) => Max.outlet("bridge", "command", json), BRIDGE_TIMEOUT_MS);
 
 Max.addHandlers({
 	prompt: (...args: unknown[]) => {
@@ -183,7 +189,7 @@ Max.addHandlers({
 });
 
 try {
-	const info = await bridge.listen();
+	const info = await bridge.listen(BRIDGE_FIRST_PORT, BRIDGE_PORT_ATTEMPTS);
 	writeFileSync(BRIDGE_INFO, JSON.stringify(info));
 	Max.post(`Bridge listening on 127.0.0.1:${info.port}`);
 } catch (e) {

@@ -1,12 +1,18 @@
 /**
  * bridge.js — runs in [v8]. Executes patch commands for the assistant.
  *
- * Transport: [node.script] sends `command <json>`; we run it against the
- * target patcher and answer with `bridgeResult <json>` on outlet 0.
- * No polling, no files, no auto-saving.
+ * Transports (same commands, same results):
+ *  - message: [node.script] sends `command <json>`; we answer with
+ *    `bridgeResult <json>` on outlet 0.
+ *  - HTTP (Max 9.2+, `[v8 bridge.js http]`): this object serves
+ *    POST 127.0.0.1:<port>/command itself and writes <root>/.bridge.json
+ *    { port, token } — no [node.script] needed for MCP clients.
+ * No polling, no auto-saving.
  *
- * Command JSON: { requestId, type, ...params } — the contract (params and
- * results of every command) is typed in src/types/bridge.ts; keep in sync.
+ * Command JSON: { type, ...params } — the contract (params and results of
+ * every command) is typed in src/types/bridge.ts; keep in sync. Replies are
+ * { ok: true, ...result } or { ok: false, error }; every field of a result is
+ * always sent (absent values are null).
  * Box specs arrive tokenised: { box, atoms, text } (see src/box-spec.ts).
  * Every mutation result carries a fresh `context` snapshot
  * { patch, boxes, connections: [{ from, outlet, to, inlet }] } (box ids).
@@ -19,7 +25,7 @@ inlets = 1;
 outlets = 1;
 const jsthis = this; // the [v8] object; `this` is not reliable inside callbacks
 
-const VERSION = "v26";
+const VERSION = "v28";
 post(`bridge.js ${VERSION} loaded\n`);
 
 // ---------- helpers ---------------------------------------------------------
@@ -31,9 +37,7 @@ function topLevel(p) {
 }
 
 function rectEquals(a, b) {
-	return (
-		a && b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]
-	);
+	return a && b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 }
 
 function sameObj(a, b) {
@@ -70,7 +74,7 @@ function remember(p) {
 	let title = "";
 	try {
 		const first = p.firstobject;
-		if (first && first.valid) sentinel = first;
+		if (first?.valid) sentinel = first;
 		title = cleanTitle(p.wind.title || p.name || "");
 	} catch (_) {}
 	return { p, title, sentinel };
@@ -102,25 +106,18 @@ let pinned = null; // entry: patch locked via 📌 — wins over focus
 // Every 150 ms: read the front window (always live) and check sentinels only.
 const focusTracker = new Task(() => {
 	try {
-		trackerStats.ticks++;
-		const fp = max.frontpatcher;
-		if (fp) {
-			trackerStats.seen++;
-			const top = topLevel(fp);
-			trackerStats.lastFront = String(top.name);
+		const front = max.frontpatcher;
+		if (front) {
+			const top = topLevel(front);
 			if (!samePatcher(top, ownTop())) lastFocused = remember(top);
-			else trackerStats.skippedOwn++;
 		}
-		reportTarget();
-		trackerError = "";
-	} catch (e) {
-		trackerError = String(e);
+		reportTarget(false);
+	} catch (_) {
+		// a window closing mid-tick — the next tick sees a consistent state
 	}
 });
 
 let reported = "";
-let trackerError = "";
-const trackerStats = { ticks: 0, seen: 0, lastFront: "", skippedOwn: 0 };
 function cleanTitle(title) {
 	return String(title).replace(/\s*\((unlocked|presentation|locked)\)\s*$/i, "");
 }
@@ -128,6 +125,7 @@ function cleanTitle(title) {
 function report() {
 	reportTarget(true);
 }
+// force: send even when nothing changed since the last report.
 function reportTarget(force) {
 	const e = pickEntry();
 	const state = JSON.stringify({
@@ -169,7 +167,7 @@ function hostBox() {
 }
 
 function isStandalone() {
-	return !hostBox() && /^assistant(\.maxpat)?$/.test(ownTop().name || "");
+	return !hostBox() && /^(assistant|bridge)(\.maxpat)?$/.test(ownTop().name || "");
 }
 
 // Standalone mode only: which remembered patch to use (no patcher access).
@@ -203,38 +201,6 @@ function refreshEntries(target) {
 	for (const e of [pinned, lastFocused, createdTarget]) {
 		if (e && e.p === target) e.sentinel = remember(target)?.sentinel || null;
 	}
-}
-
-// Diagnostics: what [v8] sees when it walks the window list.
-function describeWindows() {
-	const own = ownTop();
-	const out = {
-		own: own.name,
-		standalone: isStandalone(),
-		lastFocused: alive(lastFocused) ? lastFocused.title : null,
-		pinned: alive(pinned) ? pinned.title : null,
-		front: null,
-		windows: [],
-	};
-	let w = null;
-	try {
-		w = max.frontpatcher ? max.frontpatcher.wind : null;
-		out.front = max.frontpatcher ? max.frontpatcher.name : null;
-	} catch (e) {
-		out.front = `error: ${e}`;
-	}
-	let guard = 0;
-	while (w && guard++ < 50) {
-		let d = {};
-		try {
-			d = { title: w.title, visible: w.visible, cls: w.assocclass, hasAssoc: !!w.assoc, isOwn: samePatcher(w.assoc, own) };
-		} catch (e) {
-			d = { error: String(e) };
-		}
-		out.windows.push(d);
-		w = w.next;
-	}
-	return out;
 }
 
 // ---------- stable ids + snapshot -------------------------------------------
@@ -319,7 +285,9 @@ function snapshot(target) {
 		maxclass: obj.maxclass,
 		text: boxText(obj) || knownText[obj.varname] || "",
 		rect: xywh(obj.rect),
-		...(isSelected(obj) ? { selected: true } : {}),
+		inlets: null, // port counts aren't readable from [v8] (Max 9.2)
+		outlets: null,
+		selected: isSelected(obj),
 	}));
 	const connections = [];
 	objs.forEach((obj, i) => {
@@ -416,34 +384,35 @@ function hasCord(src, outlet, dst, inlet) {
 
 // Inlet/outlet counts aren't readable from [v8] (Max 9.2), so connect and
 // then verify the cord exists — Max silently ignores out-of-range ports.
-function connectObjs(target, src, srcOutlet, dst, dstInlet) {
-	if (typeof srcOutlet !== "number" || srcOutlet < 0) return `invalid outlet ${srcOutlet}`;
-	if (typeof dstInlet !== "number" || dstInlet < 0) return `invalid inlet ${dstInlet}`;
-	if (hasCord(src, srcOutlet, dst, dstInlet)) return null; // already connected
+// Returns an error message, or null when the cord is in place.
+function connectObjs(target, src, outlet, dst, inlet) {
+	if (typeof outlet !== "number" || outlet < 0) return `invalid outlet ${outlet}`;
+	if (typeof inlet !== "number" || inlet < 0) return `invalid inlet ${inlet}`;
+	if (hasCord(src, outlet, dst, inlet)) return null; // already connected
 	try {
-		target.connect(src, srcOutlet, dst, dstInlet);
+		target.connect(src, outlet, dst, inlet);
 	} catch (e) {
 		return `connect failed: ${e}`;
 	}
-	if (!hasCord(src, srcOutlet, dst, dstInlet)) {
-		return `Max refused the cord (outlet ${srcOutlet} or inlet ${dstInlet} doesn't exist, or a signal outlet → control-only inlet). Check ports with get_object_docs.`;
+	if (!hasCord(src, outlet, dst, inlet)) {
+		return `Max refused the cord (outlet ${outlet} or inlet ${inlet} doesn't exist, or a signal outlet → control-only inlet). Check ports with get_object_docs.`;
 	}
 	return null;
 }
 
-function resolveCord(target, cmd) {
-	const src = resolveById(target, cmd.srcId);
-	if (!src) return { error: `source object not found: ${cmd.srcId}` };
-	const dst = resolveById(target, cmd.dstId);
-	if (!dst) return { error: `destination object not found: ${cmd.dstId}` };
-	return { src, dst };
+// cord: { from, outlet, to, inlet } → its two objects, or an error.
+function resolveCord(target, cord) {
+	const src = resolveById(target, cord.from);
+	if (!src) return { src: null, dst: null, error: `source object not found: ${cord.from}` };
+	const dst = resolveById(target, cord.to);
+	if (!dst) return { src: null, dst: null, error: `destination object not found: ${cord.to}` };
+	return { src, dst, error: null };
 }
 
 const queries = {
 	get_context() {
 		const target = pickTarget(false);
-		if (target) return { ok: true, context: snapshot(target) };
-		post(`bridge: no target window. ${JSON.stringify({ ...describeWindows(), tracker: trackerStats, trackerError })}\n`);
+		if (target) return { ok: true, context: snapshot(target), note: null };
 		return {
 			ok: true,
 			context: { patch: "", boxes: [], connections: [] },
@@ -452,27 +421,28 @@ const queries = {
 	},
 };
 
-// Mutations run against the target (opened if needed) and return a fresh snapshot.
+// Mutations run against the target (opened if needed); a successful one is
+// answered with a fresh snapshot (added in execute).
 const mutations = {
 	create_object(cmd, target) {
-		const { obj: _obj, ...r } = createOne(target, cmd);
-		return r;
+		const r = createOne(target, cmd);
+		return r.ok ? { ok: true, id: r.id, maxclass: r.maxclass } : r;
 	},
 
 	connect_objects(cmd, target) {
 		const { src, dst, error } = resolveCord(target, cmd);
 		if (error) return { ok: false, error };
-		const err = connectObjs(target, src, cmd.srcOutlet, dst, cmd.dstInlet);
+		const err = connectObjs(target, src, cmd.outlet, dst, cmd.inlet);
 		return err ? { ok: false, error: err } : { ok: true };
 	},
 
 	disconnect_objects(cmd, target) {
 		const { src, dst, error } = resolveCord(target, cmd);
 		if (error) return { ok: false, error };
-		if (!hasCord(src, cmd.srcOutlet, dst, cmd.dstInlet)) {
-			return { ok: false, error: `no patchcord ${cmd.srcId}:${cmd.srcOutlet} → ${cmd.dstId}:${cmd.dstInlet}` };
+		if (!hasCord(src, cmd.outlet, dst, cmd.inlet)) {
+			return { ok: false, error: `no patchcord ${cmd.from}:${cmd.outlet} → ${cmd.to}:${cmd.inlet}` };
 		}
-		target.disconnect(src, cmd.srcOutlet, dst, cmd.dstInlet);
+		target.disconnect(src, cmd.outlet, dst, cmd.inlet);
 		return { ok: true };
 	},
 
@@ -510,12 +480,28 @@ const mutations = {
 			if (err) errors.push(`${cord}: ${err}`);
 			else connected++;
 		}
-		return { ok: errors.length === 0, objects, connected, errors };
+		return { ok: true, objects, connected, errors }; // partial success: see `errors`
 	},
 };
 
 function reply(payload) {
 	outlet(0, "bridgeResult", JSON.stringify(payload));
+}
+
+// Runs one command; both transports go through here.
+function execute(cmd) {
+	try {
+		if (queries[cmd.type]) return queries[cmd.type](cmd);
+		const mutation = mutations[cmd.type];
+		if (!mutation) return { ok: false, error: `unknown command: ${cmd.type}` };
+		const target = pickTarget(true);
+		const result = mutation(cmd, target);
+		refreshEntries(target);
+		return result.ok ? { ...result, context: snapshot(target) } : result;
+	} catch (e) {
+		post(`bridge: ${cmd.type} failed: ${e}\n${e?.stack || ""}\n`);
+		return { ok: false, error: `bridge exception: ${e}` };
+	}
 }
 
 // Entry point: `command <json>` (Max may split the symbol into atoms — rejoin).
@@ -527,26 +513,131 @@ function command(...atoms) {
 		post(`bridge: bad command JSON: ${e}\n`);
 		return;
 	}
-	const requestId = cmd.requestId;
+	const { requestId, ...rest } = cmd;
+	reply({ requestId, ...execute(rest) });
+}
+
+// ---------- HTTP transport (Max 9.2+) ---------------------------------------
+//
+// `[v8 bridge.js http]` serves the same endpoint [node.script] used to:
+// POST /command with header x-bridge-token, body { type, ...params }.
+// The server handle lives in a Global so a script reload (autowatch) can close
+// the previous one instead of leaking its port.
+
+const HTTP_ENABLED = jsarguments.indexOf("http") > 0;
+const FIRST_PORT = 7474;
+const PORT_ATTEMPTS = 20;
+const shared = new Global("max_assistant_bridge");
+let ownServer = null; // the server this instance started (shared.server may be a newer one)
+
+function makeToken() {
+	let t = "";
+	for (let i = 0; i < 4; i++)
+		t += Math.floor(Math.random() * 0xffffffff)
+			.toString(16)
+			.padStart(8, "0");
+	return t;
+}
+
+// <root>/javascript/bridge.js → <root>
+function projectRoot() {
+	const f = new File("bridge.js", "read");
+	const folder = String(f.foldername || "");
+	f.close();
+	return folder.replace(/\/+$/, "").replace(/\/[^/]+$/, "");
+}
+
+function writeBridgeInfo(info) {
+	const path = `${projectRoot()}/.bridge.json`;
+	const f = new File(path, "write");
+	if (!f.isopen) {
+		post(`bridge: could not write ${path}\n`);
+		return;
+	}
+	f.eof = 0;
+	f.writestring(JSON.stringify(info));
+	f.close();
+	post(`bridge: HTTP on 127.0.0.1:${info.port}, info → ${path}\n`);
+}
+
+function handleHttp(req, res, token) {
+	const send = (status, body) => {
+		res.writeHead(status, { "content-type": "application/json" });
+		res.end(JSON.stringify(body));
+	};
+	if (req.method !== "POST" || req.url !== "/command") return send(404, { ok: false, error: "not found" });
+	if (req.headers["x-bridge-token"] !== token) return send(403, { ok: false, error: "bad token" });
+	return req.text().then((text) => {
+		let cmd;
+		try {
+			cmd = JSON.parse(text);
+		} catch (_) {
+			return send(400, { ok: false, error: "invalid JSON" });
+		}
+		if (typeof cmd.type !== "string") return send(400, { ok: false, error: "missing type" });
+		send(200, execute(cmd));
+	});
+}
+
+function listenHttp(http, port, attemptsLeft) {
+	const token = makeToken();
+	const server = http.createServer((req, res) => handleHttp(req, res, token));
+	let settled = false;
+	const retry = (why) => {
+		if (settled) return;
+		settled = true;
+		try {
+			server.close();
+		} catch (_) {}
+		if (attemptsLeft > 1) listenHttp(http, port + 1, attemptsLeft - 1);
+		else post(`bridge: HTTP server failed: ${why}\n`);
+	};
+	server.on("error", (e) => {
+		if (!server.listening) retry(e?.message || String(e));
+		else post(`bridge: HTTP error: ${e?.message || e}\n`);
+	});
 	try {
-		if (queries[cmd.type]) {
-			reply({ requestId, ...queries[cmd.type](cmd) });
-			return;
-		}
-		const mutation = mutations[cmd.type];
-		if (!mutation) {
-			reply({ requestId, ok: false, error: `unknown command: ${cmd.type}` });
-			return;
-		}
-		const target = pickTarget(true);
-		const result = mutation(cmd, target);
-		refreshEntries(target);
-		reply({ requestId, ...result, context: snapshot(target) });
+		server.listen(port, "127.0.0.1", () => {
+			if (settled) return;
+			settled = true;
+			ownServer = server;
+			shared.server = server;
+			writeBridgeInfo({ port, token });
+		});
 	} catch (e) {
-		post(`bridge: ${cmd.type} failed: ${e}\n${e?.stack || ""}\n`);
-		reply({ requestId, ok: false, error: `bridge exception: ${e}` });
+		retry(String(e));
 	}
 }
+
+function closeServer(server) {
+	try {
+		if (server) server.close();
+	} catch (_) {}
+}
+
+// Latest bridge wins: a (re)loading instance replaces whatever was serving.
+function startHttp() {
+	closeServer(shared.server);
+	shared.server = null;
+	let http;
+	try {
+		// biome-ignore lint/style/useNodejsImportProtocol: Max's v8 knows "http", not "node:http"
+		http = require("http");
+	} catch (e) {
+		post(`bridge: HTTP transport needs Max 9.2+ (${e})\n`);
+		return;
+	}
+	listenHttp(http, FIRST_PORT, PORT_ATTEMPTS);
+}
+
+// A freed instance closes only its own server — never a newer instance's.
+function stopOwnHttp() {
+	closeServer(ownServer);
+	if (shared.server === ownServer) shared.server = null;
+	ownServer = null;
+}
+
+if (HTTP_ENABLED) startHttp();
 
 function reset() {
 	createdTarget = null; // lastFocused/pinned are kept: they follow the user
@@ -558,10 +649,12 @@ function reset() {
 // Stop the tracker when [v8] reloads or the patch closes.
 function notifydeleted() {
 	focusTracker.cancel();
+	stopOwnHttp();
 }
 
 // Top-level functions don't always reach Max's dispatch table in v8.
 globalThis.command = command;
+globalThis.notifydeleted = notifydeleted;
 globalThis.reset = reset;
 globalThis.pin = pin;
 globalThis.report = report;

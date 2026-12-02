@@ -1,15 +1,15 @@
 /**
- * Auto-layout for create_patch_fragment: objects without x/y are placed
+ * Auto-layout for create_patch_fragment: objects with `null` x/y are placed
  * top-to-bottom by signal flow (depth = longest path from a source) and
  * left-to-right within a row, below whatever is already in the patch.
  */
 
-import type { PatchContext } from "./types/max.ts";
+import type { PatchContext } from "./patch.ts";
 
 interface Placeable {
 	name: string;
-	x?: number;
-	y?: number;
+	x: number | null;
+	y: number | null;
 }
 interface Edge {
 	from: string;
@@ -31,7 +31,7 @@ export function layout<T extends Placeable>(
 	objects: T[],
 	edges: Edge[],
 	origin: { x: number; y: number },
-): (T & { x: number; y: number })[] {
+): (Omit<T, "x" | "y"> & { x: number; y: number })[] {
 	const names = new Set(objects.map((o) => o.name));
 	const local = edges.filter((e) => names.has(e.from) && names.has(e.to) && e.from !== e.to);
 

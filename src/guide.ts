@@ -7,7 +7,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 
-export interface GuideHit {
+interface GuideHit {
 	path: string;
 	title: string;
 	description: string;
@@ -35,7 +35,7 @@ function ftsTerms(query: string): string[] {
 		.filter(Boolean);
 }
 
-export function searchGuide(dbPath: string, query: string, limit = 8): GuideHit[] | null {
+export function searchGuide(dbPath: string, query: string, limit: number): GuideHit[] | null {
 	const db = open(dbPath);
 	if (!db) return null;
 	const terms = ftsTerms(query);
@@ -56,28 +56,30 @@ export function searchGuide(dbPath: string, query: string, limit = 8): GuideHit[
 }
 
 /**
- * Page body as plain text. Long pages are cut to `maxChars`; with `focus`
+ * Page body as plain text. Long pages are cut to `maxChars`; with a `focus`
  * the window is centred on the first occurrence of that phrase/word.
  */
 export function readGuide(
 	dbPath: string,
 	path: string,
-	focus?: string,
-	maxChars = 8000,
+	focus: string | null,
+	maxChars: number,
 ): { title: string; path: string; text: string; truncated: boolean } | null {
 	const db = open(dbPath);
 	if (!db) return null;
-	const row = db.query("SELECT title, path, body FROM pages WHERE path = ?").get(path) as
-		| { title: string; path: string; body: string }
-		| null;
+	const row = db.query("SELECT title, path, body FROM pages WHERE path = ?").get(path) as {
+		title: string;
+		path: string;
+		body: string;
+	} | null;
 	if (!row) return null;
 	const body = row.body ?? "";
 	if (body.length <= maxChars) return { title: row.title, path: row.path, text: body, truncated: false };
 	let start = 0;
 	if (focus) {
 		const lower = body.toLowerCase();
-		let at = lower.indexOf(focus.toLowerCase());
-		if (at < 0) for (const t of ftsTerms(focus)) if ((at = lower.indexOf(t)) >= 0) break;
+		// the phrase itself, else the first of its words that occurs
+		const at = [focus.toLowerCase(), ...ftsTerms(focus)].map((t) => lower.indexOf(t)).find((i) => i >= 0) ?? -1;
 		if (at > 0) start = Math.max(0, Math.min(at - maxChars / 4, body.length - maxChars));
 	}
 	return { title: row.title, path: row.path, text: body.slice(start, start + maxChars), truncated: true };

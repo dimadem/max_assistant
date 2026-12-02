@@ -25,6 +25,18 @@ The project has two halves:
                                    ◄─`bridgeResult <json>`──
 ```
 
+**Prototype — bridge on `[v8]` alone (Max 9.2+).** `[v8 bridge.js http]`
+serves the same `/command` endpoint itself (`require("http")` inside v8) and
+writes `.bridge.json`, so MCP clients need no `[node.script]`:
+
+```
+ code/mcp-server.js ──HTTP 127.0.0.1──► [v8 bridge.js http] ──► live patcher
+```
+
+Open `patchers/bridge.maxpat` from the Project window (opened on its own it
+can't find `bridge.js`: the search path comes from the project). The last
+bridge to start owns `.bridge.json`, so don't run it next to the chat patch.
+
 Nothing is saved to disk and nothing polls: commands are request/response
 messages, and the patch is read live (`Patcher.apply` + `Maxobj.patchcords`).
 
@@ -69,7 +81,7 @@ bun install
 Build both artifacts and open the patch in Max:
 
 ```bash
-bun run build                 # build:agent + build:ui
+bun run build                 # build:agent + build:mcp + build:ui
 open patchers/assistant.maxpat
 ```
 
@@ -135,7 +147,7 @@ into the page.
 
 `ui/app.js` is a **build artifact** — source is `src/ui/app.ts`, bundled
 to an IIFE by `bun run build:ui`. Both sides import selector constants
-and text codec from `src/types/protocol.ts`, so the protocol is a single
+and text codec from `src/ui-protocol.ts`, so the protocol is a single
 source of truth shared between Max (Node-for-Max) and the browser page.
 
 ### The `[jweb]` object
@@ -292,10 +304,10 @@ src/
   layout.ts             auto-layout for create_patch_fragment
   patch-checks.ts       warnings: signal feedback loops, jbogus objects
   box-spec.ts           text → box spec with tokenised atoms (object / message / comment)
+  patch.ts              PatchContext (boxes, connections by id), .maxpat → PatchContext
+  ui-protocol.ts        Max ↔ jweb selectors and JSON text codec
   types/
     bridge.ts           MCP ↔ [v8 bridge.js] command contract (params + results)
-    max.ts              PatchContext (connections by id), RawMaxpat + convertMaxpat
-    protocol.ts         Max ↔ jweb selectors and JSON text codec
   ui/app.ts             jweb entry
 scripts/ui-server.ts    Bun static server for UI (port 5173)
 code/
@@ -347,7 +359,7 @@ file (tests).
 | `search_guide(query)` / `read_guide(path, focus?)` | read-only | Max User Guide (FTS4) |
 | `create_patch_fragment(objects, connections)` | write | many boxes + cords, auto-layout; `box`: object / message / comment |
 | `create_object(text, x, y, box?)` | write | one box |
-| `connect_objects` | write | add a patchcord |
+| `connect_objects(from, outlet, to, inlet)` | write | add a patchcord (same shape as `connections`) |
 | `disconnect_objects` | destructive | remove a patchcord |
 | `delete_object` | destructive | remove a box |
 
@@ -356,6 +368,20 @@ file (tests).
 - `max://patch/current` — live patch snapshot (attach it in Claude Desktop).
 - `max://object/{name}` — compact reference page; `name` autocompletes.
 - Prompts: `build_patch(description)`, `explain_patch`, `debug_patch`.
+
+## Conventions
+
+- **TypeScript is as strict as it gets** (`tsconfig.json`: `strict`,
+  `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`,
+  `noPropertyAccessFromIndexSignature`, unused locals/parameters are errors).
+- **No optional properties, no `undefined`.** A value that may be absent is
+  `T | null`, and every field is always present — in our types, in function
+  parameters and on the bridge wire. Foreign input is converted at its
+  boundary: `parseEvent` (claude CLI JSON), `convertMaxpat` (.maxpat files),
+  tool arguments (zod schema → handler defaults), `window.max` in the UI.
+- **One shape per concept**: a patchcord is `{ from, outlet, to, inlet }`
+  everywhere (tools, bridge, snapshots).
+- `bun run audit` = typecheck + biome + knip; keep it clean.
 
 ## Documentation (`docs/`)
 

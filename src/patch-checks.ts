@@ -3,9 +3,9 @@
  * Max only reports in its console (which the agent can't read).
  */
 
-import type { Box, PatchContext } from "./types/max.ts";
+import type { Box, PatchContext } from "./patch.ts";
 
-export function className(b: Box): string {
+function className(b: Box): string {
 	if (b.maxclass === "newobj" || b.maxclass === "jbogus") {
 		return b.text.trim().split(/\s+/)[0] || b.maxclass;
 	}
@@ -15,13 +15,13 @@ export function className(b: Box): string {
 const isSignal = (b: Box) => className(b).endsWith("~");
 // Feedback through a delay line is legitimate (tapin~ → tapout~ → … → tapin~).
 const BREAKS_LOOP = new Set(["tapin~", "tapout~", "delwrite~", "delread~"]);
-const loopCarrier = (b: Box | undefined): b is Box => !!b && isSignal(b) && !BREAKS_LOOP.has(className(b));
+const loopCarrier = (b: Box | null): b is Box => b !== null && isSignal(b) && !BREAKS_LOOP.has(className(b));
 
 function signalCycles(ctx: PatchContext): string[][] {
 	const byId = new Map(ctx.boxes.map((b) => [b.id, b]));
 	const adj = new Map<string, string[]>();
 	for (const c of ctx.connections) {
-		if (!loopCarrier(byId.get(c.from)) || !loopCarrier(byId.get(c.to))) continue;
+		if (!loopCarrier(byId.get(c.from) ?? null) || !loopCarrier(byId.get(c.to) ?? null)) continue;
 		adj.set(c.from, [...(adj.get(c.from) ?? []), c.to]);
 	}
 	const cycles: string[][] = [];
@@ -53,6 +53,9 @@ export function checkPatch(ctx: PatchContext): string[] {
 	);
 	const bogus = ctx.boxes
 		.filter((b) => b.maxclass === "jbogus")
-		.map((b) => `${label(b.id)} is not a valid Max object (shown with a dashed border). Find the right name with search_objects.`);
+		.map(
+			(b) =>
+				`${label(b.id)} is not a valid Max object (shown with a dashed border). Find the right name with search_objects.`,
+		);
 	return [...loops, ...bogus];
 }

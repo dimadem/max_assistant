@@ -14,6 +14,10 @@
 				"kind" : "patcher",
 				"local" : 1,
 				"toplevel" : 1
+			},
+			"bridge.maxpat" : {
+				"kind" : "patcher",
+				"local" : 1
 			}
 		},
 		"code" : {

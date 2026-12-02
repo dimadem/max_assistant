@@ -1,13 +1,11 @@
 (() => {
-  // src/types/protocol.ts
+  // src/ui-protocol.ts
   var UI_OUT = {
     prompt: "prompt",
     clear: "clear"
   };
   var UI_IN = {
-    appendUser: "appendUser",
     appendAssistant: "appendAssistant",
-    appendSystem: "appendSystem",
     appendError: "appendError",
     status: "status",
     busy: "busy",
@@ -18,13 +16,15 @@
     const joined = args.map(String).join(" ");
     try {
       const parsed = JSON.parse(joined);
-      if (typeof parsed?.text === "string")
+      if (typeof parsed === "object" && parsed !== null && "text" in parsed && typeof parsed.text === "string") {
         return parsed.text;
+      }
     } catch {}
     return joined;
   }
 
   // src/ui/app.ts
+  var max = window.max ?? null;
   var ROLES = {
     user: "user>",
     ast: "ast>",
@@ -83,8 +83,8 @@
     log.innerHTML = "";
   }
   function sendToMax(selector, ...args) {
-    if (window.max?.outlet) {
-      window.max.outlet(selector, ...args);
+    if (max) {
+      max.outlet(selector, ...args);
       return;
     }
     console.log("[outlet]", selector, args);
@@ -111,11 +111,8 @@
     clearChat();
     setStatus("ready");
   });
-  var max = window.max;
-  if (max?.bindInlet) {
-    max.bindInlet(UI_IN.appendUser, (...a) => appendMessage("user", decodeText(a)));
+  if (max) {
     max.bindInlet(UI_IN.appendAssistant, (...a) => appendMessage("ast", decodeText(a)));
-    max.bindInlet(UI_IN.appendSystem, (...a) => appendMessage("sys", decodeText(a)));
     max.bindInlet(UI_IN.appendError, (...a) => appendMessage("err", decodeText(a)));
     max.bindInlet(UI_IN.status, (...a) => setStatus(decodeText(a)));
     max.bindInlet(UI_IN.busy, (v) => setBusy(Number(v) === 1));

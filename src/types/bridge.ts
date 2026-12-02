@@ -1,10 +1,12 @@
 /**
- * Contract between the MCP server and [v8 bridge.js] (via the HTTP bridge in
- * [node.script]). bridge.js is plain JS, so this file is the source of truth:
- * keep its `handlers` in sync with `BridgeCommands`.
+ * Contract between the MCP server and [v8 bridge.js]. bridge.js is plain JS,
+ * so this file is the source of truth: keep its `queries` / `mutations` in
+ * sync with `BridgeCommands`.
+ *
+ * Every field is always present on the wire — absent values are `null`.
  */
 
-import type { Connection, PatchContext } from "./max.ts";
+import type { Connection, PatchContext } from "../patch.ts";
 
 export interface BridgeInfo {
 	port: number;
@@ -21,29 +23,32 @@ export interface BoxSpec {
 	text: string;
 }
 
-interface Cord {
-	srcId: string;
-	srcOutlet: number;
-	dstId: string;
-	dstInlet: number;
-}
-
 type Empty = Record<string, never>;
 
+/** Every mutation answers with a fresh snapshot of the patch it edited. */
+interface Edited {
+	context: PatchContext;
+}
+
 export interface BridgeCommands {
-	get_context: { params: Empty; result: { context: PatchContext; note?: string } };
-	create_object: { params: BoxSpec & { x: number; y: number; varname?: string }; result: { id: string; maxclass: string } };
-	connect_objects: { params: Cord; result: Empty };
-	disconnect_objects: { params: Cord; result: Empty };
-	delete_object: { params: { id: string }; result: Empty };
+	get_context: { params: Empty; result: { context: PatchContext; note: string | null } };
+	create_object: {
+		params: BoxSpec & { x: number; y: number; varname: string | null };
+		result: Edited & { id: string; maxclass: string };
+	};
+	connect_objects: { params: Connection; result: Edited };
+	disconnect_objects: { params: Connection; result: Edited };
+	delete_object: { params: { id: string }; result: Edited };
+	/** Succeeds even when some items fail: those are listed in `errors`. */
 	create_fragment: {
 		params: { objects: (BoxSpec & { name: string; x: number; y: number })[]; connections: Connection[] };
-		result: { objects: { name: string; id: string }[]; connected: number; errors: string[] };
+		result: Edited & { objects: { name: string; id: string }[]; connected: number; errors: string[] };
 	};
 }
 export type BridgeCommand = keyof BridgeCommands;
+export type BridgeMutation = Exclude<BridgeCommand, "get_context">;
 
-/** Mutations also carry a fresh `context`. On failure the result fields may be partial. */
-export type BridgeReply<K extends BridgeCommand> = { ok: boolean; error?: string; context?: PatchContext } & Partial<
-	BridgeCommands[K]["result"]
->;
+/** `ok: false` means the command did not run (or was refused); nothing else is sent. */
+export type BridgeReply<K extends BridgeCommand> =
+	| ({ ok: true } & BridgeCommands[K]["result"])
+	| { ok: false; error: string };

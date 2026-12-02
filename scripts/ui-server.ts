@@ -14,7 +14,7 @@
 import { extname, join, normalize, resolve } from "node:path";
 import { file } from "bun";
 
-const PORT = Number(process.env.UI_PORT ?? 5173);
+const PORT = Number(process.env["UI_PORT"] ?? 5173);
 const ROOT = resolve(import.meta.dir, "..", "ui");
 
 const MIME: Record<string, string> = {
@@ -46,8 +46,7 @@ const server = Bun.serve({
 		if (!(await f.exists())) {
 			return new Response("Not Found", { status: 404 });
 		}
-		const mime =
-			MIME[extname(full).toLowerCase()] ?? "application/octet-stream";
+		const mime = MIME[extname(full).toLowerCase()] ?? "application/octet-stream";
 		return new Response(f, {
 			headers: {
 				"Content-Type": mime,
@@ -57,6 +56,4 @@ const server = Bun.serve({
 	},
 });
 
-console.log(
-	`ui dev-server on http://localhost:${server.port}  (root: ${ROOT})`,
-);
+console.log(`ui dev-server on http://localhost:${server.port}  (root: ${ROOT})`);

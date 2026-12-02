@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callBridge } from "./bridge-client.ts";
 import { createBridgeServer } from "./bridge-server.ts";
+import type { BridgeReply } from "./types/bridge.ts";
+
+const errorOf = (r: BridgeReply<"get_context">): string | null => (r.ok ? null : r.error);
 
 // Fake Max: echoes the command back as a bridgeResult on the next tick.
 const bridge = createBridgeServer((json) => {
@@ -11,7 +14,7 @@ const bridge = createBridgeServer((json) => {
 	if (cmd.type === "silent") return; // never answers → timeout
 	setTimeout(() => bridge.handleResult(JSON.stringify({ requestId: cmd.requestId, ok: true, echo: cmd.type })), 1);
 }, 200);
-const info = await bridge.listen(17474);
+const info = await bridge.listen(17474, 20);
 const dir = mkdtempSync(join(tmpdir(), "bridge-"));
 const infoPath = join(dir, ".bridge.json");
 writeFileSync(infoPath, JSON.stringify(info));
@@ -22,24 +25,22 @@ test("round-trips a command through HTTP and the fake Max", async () => {
 });
 
 test("times out when Max never answers", async () => {
-	const r = await callBridge(infoPath, "silent" as "get_context");
-	expect(r.ok).toBe(false);
-	expect(r.error).toContain("did not answer");
+	expect(errorOf(await callBridge(infoPath, "silent" as "get_context"))).toContain("did not answer");
 });
 
 test("rejects a wrong token", async () => {
 	const bad = join(dir, "bad.json");
 	writeFileSync(bad, JSON.stringify({ ...info, token: "nope" }));
-	expect((await callBridge(bad, "get_context")).error).toBe("bad token");
+	expect(errorOf(await callBridge(bad, "get_context"))).toBe("bad token");
 });
 
 test("reports Max not running when the info file is missing", async () => {
-	expect((await callBridge(join(dir, "missing.json"), "get_context")).error).toContain("not running");
+	expect(errorOf(await callBridge(join(dir, "missing.json"), "get_context"))).toContain("not running");
 });
 
 test("falls back to the next port when busy", async () => {
-	const other = createBridgeServer(() => {});
-	const second = await other.listen(info.port);
-	expect(second.port).toBe(info.port + 1);
+	const other = createBridgeServer(() => {}, 200);
+	const second = await other.listen(info.port, 20);
+	expect(second.port).toBeGreaterThan(info.port); // the very next one may be taken by another app
 	other.close();
 });

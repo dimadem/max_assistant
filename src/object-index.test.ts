@@ -4,6 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildIndex, parseRefpage, refpageItem, searchIndex, summarizeRefpage } from "./object-index.ts";
 
+function must<T>(value: T | null): T {
+	if (value === null) throw new Error("expected a value, got null");
+	return value;
+}
+
 const page = (name: string, category: string, digest: string, desc = "") => `<?xml version="1.0" encoding="utf-8"?>
 <c74object name="${name}" module="msp" category="${category}">
 	<digest>${digest}</digest>
@@ -36,24 +41,24 @@ describe("parseRefpage", () => {
 
 describe("searchIndex", () => {
 	const index = [
-		parseRefpage(page("tapin~", "MSP Delays", "Input to a delay line"))!,
-		parseRefpage(page("cycle~", "MSP Synthesis", "Sinusoidal oscillator"))!,
-		parseRefpage(page("delay~", "MSP Delays", "Delay a signal"))!,
+		must(parseRefpage(page("tapin~", "MSP Delays", "Input to a delay line"))),
+		must(parseRefpage(page("cycle~", "MSP Synthesis", "Sinusoidal oscillator"))),
+		must(parseRefpage(page("delay~", "MSP Delays", "Delay a signal"))),
 	];
 
 	test("finds by meaning, best match first", () => {
-		const names = searchIndex(index, "delay line").map((e) => e.name);
+		const names = searchIndex(index, "delay line", 15).map((e) => e.name);
 		expect(names[0]).toBe("tapin~");
 		expect(names).toContain("delay~");
 		expect(names).not.toContain("cycle~");
 	});
 
 	test("exact name wins", () => {
-		expect(searchIndex(index, "cycle~")[0]?.name).toBe("cycle~");
+		expect(searchIndex(index, "cycle~", 15)[0]?.name).toBe("cycle~");
 	});
 
 	test("empty query → nothing", () => {
-		expect(searchIndex(index, "  ")).toEqual([]);
+		expect(searchIndex(index, "  ", 15)).toEqual([]);
 	});
 });
 
@@ -69,8 +74,8 @@ describe("buildIndex", () => {
 });
 
 test("tags make objects findable by role", () => {
-	const idx = [parseRefpage(page("rect~", "MSP Synthesis", "Antialiased rectangular wave"))!];
-	expect(searchIndex(idx, "oscillator")[0]?.name).toBe("rect~");
+	const idx = [must(parseRefpage(page("rect~", "MSP Synthesis", "Antialiased rectangular wave")))];
+	expect(searchIndex(idx, "oscillator", 15)[0]?.name).toBe("rect~");
 });
 
 test("summarizeRefpage on a real-shaped page", () => {
@@ -84,7 +89,7 @@ test("summarizeRefpage on a real-shaped page", () => {
 		<attributelist><attribute name="label" type="symbol" value="External buffer~" /></attributelist>
 	</attribute><attribute name="phase" type="float"><digest>Phase</digest></attribute></attributelist>
 	<seealsolist><seealso name="wave~"/></seealsolist></c74object>`;
-	const s = summarizeRefpage(xml)!;
+	const s = must(summarizeRefpage(xml));
 	expect(s.inlets).toEqual([
 		{ id: 0, type: "signal/float", digest: "Frequency" },
 		{ id: 1, type: "signal/float", digest: "Phase (0-1)" },
@@ -99,7 +104,7 @@ test("summarizeRefpage on a real-shaped page", () => {
 test("refpageItem returns full text of one message", () => {
 	const xml = `<c74object name="x"><methodlist><method name="mode"><arglist><arg name="type" type="int" /></arglist>
 	<digest>Set filter type</digest><description>0 = display, 1 = lowpass, 6 = lowshelf</description></method></methodlist></c74object>`;
-	const t = refpageItem(xml, "mode")!;
+	const t = must(refpageItem(xml, "mode"));
 	expect(t).toContain("method mode (type:int)");
 	expect(t).toContain("6 = lowshelf");
 	expect(refpageItem(xml, "nope")).toBeNull();

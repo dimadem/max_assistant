@@ -14,26 +14,26 @@ import type { BridgeInfo } from "./types/bridge.ts";
 
 type Result = Record<string, unknown> & { ok: boolean };
 
-export function createBridgeServer(
-	sendToMax: (json: string) => void,
-	timeoutMs = 10_000,
-) {
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+export function createBridgeServer(sendToMax: (json: string) => void, timeoutMs: number) {
 	const token = randomUUID();
 	const pending = new Map<string, (r: Result) => void>();
 
 	function handleResult(json: string): void {
-		let r: Result & { requestId?: string };
+		let reply: unknown;
 		try {
-			r = JSON.parse(json);
+			reply = JSON.parse(json);
 		} catch {
 			return;
 		}
-		if (!r.requestId) return;
-		const done = pending.get(r.requestId);
+		if (!isRecord(reply)) return;
+		const { requestId, ...result } = reply;
+		if (typeof requestId !== "string" || typeof result["ok"] !== "boolean") return;
+		const done = pending.get(requestId);
 		if (!done) return;
-		pending.delete(r.requestId);
-		const { requestId: _id, ...rest } = r;
-		done(rest as Result);
+		pending.delete(requestId);
+		done({ ...result, ok: result["ok"] });
 	}
 
 	function dispatch(cmd: Record<string, unknown>): Promise<Result> {
@@ -43,7 +43,7 @@ export function createBridgeServer(
 				pending.delete(requestId);
 				resolve({
 					ok: false,
-					error: `Max did not answer "${cmd.type}" within ${timeoutMs} ms (is [v8 bridge.js] loaded?)`,
+					error: `Max did not answer "${cmd["type"]}" within ${timeoutMs} ms (is [v8 bridge.js] loaded?)`,
 				});
 			}, timeoutMs);
 			pending.set(requestId, (r) => {
@@ -66,18 +66,18 @@ export function createBridgeServer(
 			body += c;
 		});
 		req.on("end", async () => {
-			let cmd: Record<string, unknown>;
+			let cmd: unknown;
 			try {
 				cmd = JSON.parse(body);
 			} catch {
 				return send(400, { ok: false, error: "invalid JSON" });
 			}
-			if (typeof cmd.type !== "string") return send(400, { ok: false, error: "missing type" });
+			if (!isRecord(cmd) || typeof cmd["type"] !== "string") return send(400, { ok: false, error: "missing type" });
 			send(200, await dispatch(cmd));
 		});
 	});
 
-	function listen(firstPort = 7474, attempts = 20): Promise<BridgeInfo> {
+	function listen(firstPort: number, attempts: number): Promise<BridgeInfo> {
 		return new Promise((resolve, reject) => {
 			let port = firstPort;
 			const tryNext = () => {

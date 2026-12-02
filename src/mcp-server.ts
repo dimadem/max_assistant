@@ -14,19 +14,19 @@ import { fileURLToPath } from "node:url";
 import { type CallToolResult, McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
-import { callBridge } from "./bridge-client.ts";
 import { toBoxSpec } from "./box-spec.ts";
+import { callBridge } from "./bridge-client.ts";
 import { readGuide, searchGuide } from "./guide.ts";
 import { layout, originBelow } from "./layout.ts";
 import { findHelpPatch, findRefpage, getIndex, MAX_REFPAGES, USERGUIDE_DB } from "./max-docs.ts";
 import { refpageItem, searchIndex, summarizeRefpage } from "./object-index.ts";
+import { convertMaxpat, EMPTY_PATCH, type PatchContext, type RawMaxpat } from "./patch.ts";
 import { checkPatch } from "./patch-checks.ts";
-import type { BridgeCommand, BridgeCommands } from "./types/bridge.ts";
-import { convertMaxpat, type PatchContext, type RawMaxpat } from "./types/max.ts";
+import type { BridgeCommands, BridgeMutation } from "./types/bridge.ts";
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 // Overridable for tests so they never touch the live bridge file.
-const BRIDGE_INFO = process.env.MAX_BRIDGE_INFO ?? join(PROJECT_ROOT, ".bridge.json");
+const BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join(PROJECT_ROOT, ".bridge.json");
 
 // ---------- result helpers ---------------------------------------------------
 
@@ -34,24 +34,26 @@ const json = (data: unknown): CallToolResult => ({
 	content: [{ type: "text", text: JSON.stringify(data) }],
 });
 
-const fail = (message: string, data?: Record<string, unknown>): CallToolResult => ({
+// `data` (or null) rides along with the error so the model sees what did succeed.
+const fail = (message: string, data: Record<string, unknown> | null): CallToolResult => ({
 	content: [{ type: "text", text: data ? JSON.stringify({ error: message, ...data }) : message }],
 	isError: true,
 });
 
-// Patch for the model: boxes without rect when not needed, selection, warnings.
-function present(ctx: PatchContext, opts: { rect?: boolean; warnings?: boolean } = {}) {
+// The patch as the model sees it. Fields that carry nothing (null port counts,
+// unselected, no warnings) are left out to keep the answer short.
+function describePatch(ctx: PatchContext, show: { rect: boolean; warnings: boolean }) {
 	const selection = ctx.boxes.filter((b) => b.selected).map((b) => b.id);
-	const warnings = opts.warnings === false ? [] : checkPatch(ctx);
+	const warnings = show.warnings ? checkPatch(ctx) : [];
 	return {
-		patch: ctx.patch ?? "",
+		patch: ctx.patch,
 		objects: ctx.boxes.map((b) => ({
 			id: b.id,
 			maxclass: b.maxclass,
 			text: b.text,
-			...(opts.rect === false ? {} : { rect: b.rect }),
-			inlets: b.numinlets,
-			outlets: b.numoutlets,
+			...(show.rect ? { rect: b.rect } : {}),
+			...(b.inlets === null ? {} : { inlets: b.inlets }),
+			...(b.outlets === null ? {} : { outlets: b.outlets }),
 			...(b.selected ? { selected: true } : {}),
 		})),
 		...(selection.length ? { selection } : {}),
@@ -60,7 +62,7 @@ function present(ctx: PatchContext, opts: { rect?: boolean; warnings?: boolean }
 	};
 }
 
-const EMPTY: PatchContext = { boxes: [], connections: [] };
+const FULL = { rect: true, warnings: true } as const;
 
 async function liveContext() {
 	return callBridge(BRIDGE_INFO, "get_context");
@@ -68,21 +70,21 @@ async function liveContext() {
 
 // Read the live patch, or fail the tool call with the bridge error.
 async function withContext(
-	fn: (ctx: PatchContext, note?: string) => CallToolResult | Promise<CallToolResult>,
+	fn: (ctx: PatchContext, note: string | null) => CallToolResult | Promise<CallToolResult>,
 ): Promise<CallToolResult> {
-	const r = await liveContext();
-	return r.ok && r.context ? fn(r.context, r.note) : fail(r.error ?? "bridge error");
+	const reply = await liveContext();
+	return reply.ok ? fn(reply.context, reply.note) : fail(reply.error, null);
 }
 
 // Mutating bridge command → its result + patch warnings (no full context dump).
-async function mutate<K extends Exclude<BridgeCommand, "get_context">>(
-	type: K,
-	params: BridgeCommands[K]["params"],
-): Promise<CallToolResult> {
-	const { context, ok, error, ...rest } = await callBridge(BRIDGE_INFO, type, ...([params] as never));
-	const warnings = context ? checkPatch(context) : [];
-	const body = { ok, ...rest, ...(warnings.length ? { warnings } : {}) };
-	return ok ? json(body) : fail(error ?? `${type} failed`, body);
+async function mutate<K extends BridgeMutation>(type: K, params: BridgeCommands[K]["params"]): Promise<CallToolResult> {
+	const reply = await callBridge(BRIDGE_INFO, type, ...([params] as never));
+	if (!reply.ok) return fail(reply.error, null);
+	const { ok: _ok, context, ...result } = reply;
+	const warnings = checkPatch(context);
+	const body = { ...result, ...(warnings.length ? { warnings } : {}) };
+	const errors = "errors" in result && Array.isArray(result.errors) ? result.errors : [];
+	return errors.length ? fail(`${errors.length} item(s) failed — see errors`, body) : json({ ok: true, ...body });
 }
 
 // ---------- schemas ------------------------------------------------------------
@@ -92,6 +94,13 @@ const BOX = z
 	.optional()
 	.describe("object (default) | message (message box; text = content, commas allowed) | comment");
 const PORT = z.number().int().nonnegative();
+const CORD = z.object({
+	from: z.string().describe("Source object id"),
+	outlet: PORT,
+	to: z.string().describe("Destination object id"),
+	inlet: PORT,
+});
+const GUIDE_PAGE_CHARS = 8000;
 
 const READ = { readOnlyHint: true, idempotentHint: true, openWorldHint: false } as const;
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
@@ -115,10 +124,7 @@ Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live pat
 // ---------- server ---------------------------------------------------------------
 
 function createServer(): McpServer {
-	const server = new McpServer(
-		{ name: "max-msp", title: "Max/MSP", version: "3.0.0" },
-		{ instructions: INSTRUCTIONS },
-	);
+	const server = new McpServer({ name: "max-msp", title: "Max/MSP", version: "3.0.0" }, { instructions: INSTRUCTIONS });
 
 	// --- reading the patch ---
 
@@ -131,7 +137,7 @@ function createServer(): McpServer {
 			inputSchema: z.object({}),
 			annotations: READ,
 		},
-		async () => withContext((ctx, note) => json({ ...present(ctx), ...(note ? { note } : {}) })),
+		async () => withContext((ctx, note) => json({ ...describePatch(ctx, FULL), ...(note ? { note } : {}) })),
 	);
 
 	server.registerTool(
@@ -144,9 +150,9 @@ function createServer(): McpServer {
 		},
 		async ({ id }) =>
 			withContext((ctx) => {
-				const p = present(ctx, { warnings: false });
+				const p = describePatch(ctx, { rect: true, warnings: false });
 				const obj = p.objects.find((o) => o.id === id);
-				if (!obj) return fail(`Object "${id}" not found. Ids: ${p.objects.map((o) => o.id).join(", ")}`);
+				if (!obj) return fail(`Object "${id}" not found. Ids: ${p.objects.map((o) => o.id).join(", ")}`, null);
 				return json({
 					object: obj,
 					inputs: p.connections.filter((c) => c.to === id),
@@ -165,21 +171,21 @@ function createServer(): McpServer {
 				"Search all Max/MSP/Jitter objects by what they do ('delay line', 'lowpass filter', 'midi note in'). Returns name, category, digest, tags, related objects.",
 			inputSchema: z.object({
 				query: z.string().describe("English keywords"),
-				limit: z.number().int().min(1).max(50).optional().describe("Default 12"),
+				limit: z.number().int().min(1).max(50).default(12),
 			}),
 			annotations: READ,
 		},
 		async ({ query, limit }) => {
 			const index = getIndex();
-			if (index.length === 0) return fail(`Reference pages not found at ${MAX_REFPAGES}`);
-			const hits = searchIndex(index, query, limit ?? 12).map((e) => ({
+			if (index.length === 0) return fail(`Reference pages not found at ${MAX_REFPAGES}`, null);
+			const hits = searchIndex(index, query, limit).map((e) => ({
 				name: e.name,
 				category: e.category,
 				digest: e.digest,
 				tags: e.tags.slice(0, 6),
 				seealso: e.seealso.slice(0, 5),
 			}));
-			return hits.length ? json(hits) : fail(`No objects matched "${query}". Try other words or search_guide.`);
+			return hits.length ? json(hits) : fail(`No objects matched "${query}". Try other words or search_guide.`, null);
 		},
 	);
 
@@ -195,12 +201,12 @@ function createServer(): McpServer {
 			}),
 			annotations: READ,
 		},
-		async ({ name, item }) => {
+		async ({ name, item = null }) => {
 			const xml = findRefpage(name);
-			if (!xml) return fail(`No reference page for "${name}". Check the name with search_objects.`);
+			if (!xml) return fail(`No reference page for "${name}". Check the name with search_objects.`, null);
 			if (item) {
 				const text = refpageItem(xml, item);
-				return text ? json({ name, item, text }) : fail(`"${name}" has no message/attribute/argument "${item}"`);
+				return text ? json({ name, item, text }) : fail(`"${name}" has no message/attribute/argument "${item}"`, null);
 			}
 			return json(summarizeRefpage(xml));
 		},
@@ -216,12 +222,12 @@ function createServer(): McpServer {
 		},
 		async ({ name }) => {
 			const path = findHelpPatch(name);
-			if (!path) return fail(`No help patch found for "${name}"`);
+			if (!path) return fail(`No help patch found for "${name}"`, null);
 			try {
 				const raw = JSON.parse(readFileSync(path, "utf-8")) as RawMaxpat;
-				return json({ path, ...present(convertMaxpat(raw), { rect: false }) });
+				return json({ path, ...describePatch(convertMaxpat(raw), { rect: false, warnings: true }) });
 			} catch (e) {
-				return fail(`Failed to read ${path}: ${e instanceof Error ? e.message : e}`);
+				return fail(`Failed to read ${path}: ${e instanceof Error ? e.message : e}`, null);
 			}
 		},
 	);
@@ -234,14 +240,14 @@ function createServer(): McpServer {
 				"Full-text search of the Max User Guide shipped with Max (messages, MSP, polyphony, MC, gen, javascript, pattr, presets…). Returns page paths + snippets; then read_guide.",
 			inputSchema: z.object({
 				query: z.string().describe("English keywords, e.g. 'line~ envelope'"),
-				limit: z.number().int().min(1).max(20).optional(),
+				limit: z.number().int().min(1).max(20).default(8),
 			}),
 			annotations: READ,
 		},
 		async ({ query, limit }) => {
-			const hits = searchGuide(USERGUIDE_DB, query, limit ?? 8);
-			if (hits === null) return fail(`User Guide database not found at ${USERGUIDE_DB}`);
-			return hits.length ? json(hits) : fail(`Nothing in the User Guide matched "${query}"`);
+			const hits = searchGuide(USERGUIDE_DB, query, limit);
+			if (hits === null) return fail(`User Guide database not found at ${USERGUIDE_DB}`, null);
+			return hits.length ? json(hits) : fail(`Nothing in the User Guide matched "${query}"`, null);
 		},
 	);
 
@@ -256,9 +262,9 @@ function createServer(): McpServer {
 			}),
 			annotations: READ,
 		},
-		async ({ path, focus }) => {
-			const page = readGuide(USERGUIDE_DB, path, focus);
-			return page ? json(page) : fail(`No User Guide page "${path}"`);
+		async ({ path, focus = null }) => {
+			const page = readGuide(USERGUIDE_DB, path, focus, GUIDE_PAGE_CHARS);
+			return page ? json(page) : fail(`No User Guide page "${path}"`, null);
 		},
 	);
 
@@ -282,16 +288,15 @@ function createServer(): McpServer {
 						}),
 					)
 					.min(1),
-				connections: z
-					.array(z.object({ from: z.string(), outlet: PORT, to: z.string(), inlet: PORT }))
-					.default([]),
+				connections: z.array(CORD).default([]),
 			}),
 			annotations: WRITE,
 		},
 		async ({ objects, connections }) => {
 			// Extra round trip only to place new boxes below what's already there.
-			const { context } = await liveContext();
-			const placed = layout(objects, connections, originBelow(context ?? EMPTY)).map((o) => ({
+			const live = await liveContext();
+			const unplaced = objects.map((o) => ({ ...o, box: o.box ?? null, x: o.x ?? null, y: o.y ?? null }));
+			const placed = layout(unplaced, connections, originBelow(live.ok ? live.context : EMPTY_PATCH)).map((o) => ({
 				name: o.name,
 				x: o.x,
 				y: o.y,
@@ -315,9 +320,9 @@ function createServer(): McpServer {
 			}),
 			annotations: WRITE,
 		},
-		async ({ text, box, x, y, varname }) => {
+		async ({ text, box = null, x, y, varname = null }) => {
 			const spec = toBoxSpec(text, box);
-			if (spec.box === "object" && spec.atoms.length === 0) return fail("empty text");
+			if (spec.box === "object" && spec.atoms.length === 0) return fail("empty text", null);
 			return mutate("create_object", { ...spec, x, y, varname });
 		},
 	);
@@ -326,8 +331,8 @@ function createServer(): McpServer {
 		"connect_objects",
 		{
 			title: "Connect",
-			description: "Add a patchcord srcId:srcOutlet → dstId:dstInlet.",
-			inputSchema: z.object({ srcId: z.string(), srcOutlet: PORT, dstId: z.string(), dstInlet: PORT }),
+			description: "Add a patchcord from:outlet → to:inlet (same shape as `connections` in the patch).",
+			inputSchema: CORD,
 			annotations: WRITE,
 		},
 		async (p) => mutate("connect_objects", p),
@@ -337,8 +342,8 @@ function createServer(): McpServer {
 		"disconnect_objects",
 		{
 			title: "Disconnect",
-			description: "Remove the patchcord srcId:srcOutlet → dstId:dstInlet (objects stay).",
-			inputSchema: z.object({ srcId: z.string(), srcOutlet: PORT, dstId: z.string(), dstInlet: PORT }),
+			description: "Remove the patchcord from:outlet → to:inlet (objects stay).",
+			inputSchema: CORD,
 			annotations: DESTROY,
 		},
 		async (p) => mutate("disconnect_objects", p),
@@ -366,8 +371,8 @@ function createServer(): McpServer {
 			mimeType: "application/json",
 		},
 		async (uri) => {
-			const { context, error } = await liveContext();
-			const text = JSON.stringify(context ? present(context) : { error });
+			const live = await liveContext();
+			const text = JSON.stringify(live.ok ? describePatch(live.context, FULL) : { error: live.error });
 			return { contents: [{ uri: uri.href, mimeType: "application/json", text }] };
 		},
 	);
@@ -384,7 +389,11 @@ function createServer(): McpServer {
 						.slice(0, 50),
 			},
 		}),
-		{ title: "Max object reference", description: "Compact reference page of a Max object", mimeType: "application/json" },
+		{
+			title: "Max object reference",
+			description: "Compact reference page of a Max object",
+			mimeType: "application/json",
+		},
 		async (uri, { name }) => {
 			const xml = findRefpage(String(name));
 			return {
@@ -401,7 +410,9 @@ function createServer(): McpServer {
 
 	// --- prompts ---
 
-	const userPrompt = (text: string) => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text } }] });
+	const userPrompt = (text: string) => ({
+		messages: [{ role: "user" as const, content: { type: "text" as const, text } }],
+	});
 
 	server.registerPrompt(
 		"build_patch",

@@ -4,28 +4,22 @@
  * by `ui/index.html` inside the Max [jweb] object.
  */
 
-import {
-	decodeText,
-	UI_IN,
-	UI_OUT,
-	type UIOutSelector,
-} from "../types/protocol.ts";
+import { decodeText, UI_IN, UI_OUT, type UIOutSelector } from "../ui-protocol.ts";
 
-/**
- * `window.max` is injected by Max into every jweb page. Typed loosely here
- * — args on both sides are variadic atoms.
- */
-interface MaxBridge {
+/** The part of `window.max` this page uses; args on both sides are variadic atoms. */
+interface MaxHost {
 	bindInlet(selector: string, cb: (...args: unknown[]) => void): void;
 	outlet(selector: string, ...args: unknown[]): void;
-	getDict(name: string, cb: (dict: Record<string, unknown>) => void): void;
-	setDict(name: string, dict: Record<string, unknown>): void;
 }
 declare global {
 	interface Window {
-		max?: MaxBridge;
+		// Injected by Max into every jweb page; missing in a normal browser (dev
+		// mode) — the one optional in the project, since the global isn't ours.
+		max?: MaxHost;
 	}
 }
+/** `null` when the page runs outside Max. */
+const max: MaxHost | null = window.max ?? null;
 
 type MessageKind = "user" | "ast" | "sys" | "err";
 
@@ -100,17 +94,14 @@ function clearChat(): void {
 }
 
 function sendToMax(selector: UIOutSelector, ...args: unknown[]): void {
-	if (window.max?.outlet) {
-		window.max.outlet(selector, ...args);
+	if (max) {
+		max.outlet(selector, ...args);
 		return;
 	}
 	// Dev mode: running in a normal browser without a Max host.
 	console.log("[outlet]", selector, args);
 	if (selector === UI_OUT.prompt) {
-		setTimeout(
-			() => appendMessage("ast", `echo: ${String(args[0] ?? "")}`),
-			250,
-		);
+		setTimeout(() => appendMessage("ast", `echo: ${String(args[0] ?? "")}`), 250);
 	}
 	if (selector === UI_OUT.clear) clearChat();
 }
@@ -138,20 +129,9 @@ newBtn.addEventListener("click", () => {
 
 /* ---------------- inlet bindings ---------------- */
 
-const max = window.max;
-if (max?.bindInlet) {
-	max.bindInlet(UI_IN.appendUser, (...a) =>
-		appendMessage("user", decodeText(a)),
-	);
-	max.bindInlet(UI_IN.appendAssistant, (...a) =>
-		appendMessage("ast", decodeText(a)),
-	);
-	max.bindInlet(UI_IN.appendSystem, (...a) =>
-		appendMessage("sys", decodeText(a)),
-	);
-	max.bindInlet(UI_IN.appendError, (...a) =>
-		appendMessage("err", decodeText(a)),
-	);
+if (max) {
+	max.bindInlet(UI_IN.appendAssistant, (...a) => appendMessage("ast", decodeText(a)));
+	max.bindInlet(UI_IN.appendError, (...a) => appendMessage("err", decodeText(a)));
 	max.bindInlet(UI_IN.status, (...a) => setStatus(decodeText(a)));
 	max.bindInlet(UI_IN.busy, (v) => setBusy(Number(v) === 1));
 	max.bindInlet(UI_IN.clearChat, () => clearChat());

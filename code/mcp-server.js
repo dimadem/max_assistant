@@ -20262,9 +20262,30 @@ function serveStdio(factory, options = {}) {
 function toError(value) {
   return value instanceof Error ? value : new Error(String(value));
 }
+// src/box-spec.ts
+var NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+var PREFIX = /^(message|msg|comment)\b\s*/;
+function toAtoms(text, splitPunctuation) {
+  const spaced = splitPunctuation ? text.replace(/([,;])/g, " $1 ") : text;
+  return spaced.trim().split(/\s+/).filter(Boolean).map((t) => NUMBER.test(t) ? Number(t) : t);
+}
+function kindOf(prefix) {
+  return prefix === "comment" ? "comment" : "message";
+}
+function toBoxSpec(text, box) {
+  let content = text.trim();
+  const m = PREFIX.exec(content);
+  const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
+  if (kind === "object")
+    return { box: kind, atoms: toAtoms(content, false), text: content };
+  if (m?.[1] && kindOf(m[1]) === kind)
+    content = content.slice(m[0].length);
+  return { box: kind, atoms: toAtoms(content, true), text: content };
+}
+
 // src/bridge-client.ts
 import { readFileSync } from "fs";
-var NOT_RUNNING = "Max assistant is not running. Open max_assistant.maxproj in Max (the [node.script] starts the bridge).";
+var NOT_RUNNING = "The Max bridge is not running. Open max_assistant.maxproj in Max (it starts the bridge).";
 async function callBridge(infoPath, type, ...[params]) {
   try {
     const info = JSON.parse(readFileSync(infoPath, "utf-8"));
@@ -20277,27 +20298,6 @@ async function callBridge(infoPath, type, ...[params]) {
   } catch {
     return { ok: false, error: NOT_RUNNING };
   }
-}
-
-// src/box-spec.ts
-var NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
-var PREFIX = /^(message|msg|comment)\b\s*/;
-function toAtoms(text, splitPunctuation = false) {
-  const spaced = splitPunctuation ? text.replace(/([,;])/g, " $1 ") : text;
-  return spaced.trim().split(/\s+/).filter(Boolean).map((t) => NUMBER.test(t) ? Number(t) : t);
-}
-function kindOf(prefix) {
-  return prefix === "comment" ? "comment" : "message";
-}
-function toBoxSpec(text, box) {
-  let content = text.trim();
-  const m = PREFIX.exec(content);
-  const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
-  if (kind === "object")
-    return { box: kind, atoms: toAtoms(content), text: content };
-  if (m?.[1] && kindOf(m[1]) === kind)
-    content = content.slice(m[0].length);
-  return { box: kind, atoms: toAtoms(content, true), text: content };
 }
 
 // src/guide.ts
@@ -20316,7 +20316,7 @@ function open(dbPath) {
 function ftsTerms(query) {
   return query.toLowerCase().replace(/[^a-z0-9~\s]/g, " ").split(/\s+/).filter((t) => t.length > 1).map((t) => t.replace(/~/g, "")).filter(Boolean);
 }
-function searchGuide(dbPath, query, limit = 8) {
+function searchGuide(dbPath, query, limit) {
   const db = open(dbPath);
   if (!db)
     return null;
@@ -20336,7 +20336,7 @@ function searchGuide(dbPath, query, limit = 8) {
   }
   return rows.map(({ weight: _w, ...hit }) => hit);
 }
-function readGuide(dbPath, path, focus, maxChars = 8000) {
+function readGuide(dbPath, path, focus, maxChars) {
   const db = open(dbPath);
   if (!db)
     return null;
@@ -20349,12 +20349,7 @@ function readGuide(dbPath, path, focus, maxChars = 8000) {
   let start = 0;
   if (focus) {
     const lower = body.toLowerCase();
-    let at = lower.indexOf(focus.toLowerCase());
-    if (at < 0) {
-      for (const t of ftsTerms(focus))
-        if ((at = lower.indexOf(t)) >= 0)
-          break;
-    }
+    const at = [focus.toLowerCase(), ...ftsTerms(focus)].map((t) => lower.indexOf(t)).find((i) => i >= 0) ?? -1;
     if (at > 0)
       start = Math.max(0, Math.min(at - maxChars / 4, body.length - maxChars));
   }
@@ -20466,7 +20461,7 @@ function buildIndex(refpagesRoot) {
 function tokenize(s) {
   return s.toLowerCase().split(/[^a-z0-9~.]+/).filter((t) => t.length > 1);
 }
-function searchIndex(index, query, limit = 15) {
+function searchIndex(index, query, limit) {
   const terms = tokenize(query);
   if (terms.length === 0)
     return [];
@@ -20621,6 +20616,29 @@ function findRefpage(name) {
 var objectIndex = null;
 var getIndex = () => objectIndex ??= buildIndex(MAX_REFPAGES);
 
+// src/patch.ts
+var EMPTY_PATCH = { patch: "", boxes: [], connections: [] };
+function convertMaxpat(raw) {
+  const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
+  return {
+    patch: "",
+    boxes: raw.patcher.boxes.map(({ box: b }) => ({
+      id: idOf.get(b.id) ?? b.id,
+      maxclass: b.maxclass,
+      text: b.text ?? "",
+      rect: b.patching_rect,
+      inlets: b.numinlets,
+      outlets: b.numoutlets,
+      selected: false
+    })),
+    connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
+      const from = idOf.get(source[0]);
+      const to = idOf.get(destination[0]);
+      return from && to ? [{ from, outlet: source[1], to, inlet: destination[1] }] : [];
+    })
+  };
+}
+
 // src/patch-checks.ts
 function className(b) {
   if (b.maxclass === "newobj" || b.maxclass === "jbogus") {
@@ -20630,12 +20648,12 @@ function className(b) {
 }
 var isSignal = (b) => className(b).endsWith("~");
 var BREAKS_LOOP = new Set(["tapin~", "tapout~", "delwrite~", "delread~"]);
-var loopCarrier = (b) => !!b && isSignal(b) && !BREAKS_LOOP.has(className(b));
+var loopCarrier = (b) => b !== null && isSignal(b) && !BREAKS_LOOP.has(className(b));
 function signalCycles(ctx) {
   const byId = new Map(ctx.boxes.map((b) => [b.id, b]));
   const adj = new Map;
   for (const c of ctx.connections) {
-    if (!loopCarrier(byId.get(c.from)) || !loopCarrier(byId.get(c.to)))
+    if (!loopCarrier(byId.get(c.from) ?? null) || !loopCarrier(byId.get(c.to) ?? null))
       continue;
     adj.set(c.from, [...adj.get(c.from) ?? [], c.to]);
   }
@@ -20670,29 +20688,9 @@ function checkPatch(ctx) {
   return [...loops, ...bogus];
 }
 
-// src/types/max.ts
-function convertMaxpat(raw) {
-  const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
-  return {
-    boxes: raw.patcher.boxes.map(({ box: b }) => ({
-      id: idOf.get(b.id) ?? b.id,
-      maxclass: b.maxclass,
-      text: b.text ?? "",
-      rect: b.patching_rect,
-      numinlets: b.numinlets,
-      numoutlets: b.numoutlets
-    })),
-    connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
-      const from = idOf.get(source[0]);
-      const to = idOf.get(destination[0]);
-      return from && to ? [{ from, outlet: source[1], to, inlet: destination[1] }] : [];
-    })
-  };
-}
-
 // src/mcp-server.ts
 var PROJECT_ROOT = join3(dirname(fileURLToPath(import.meta.url)), "..");
-var BRIDGE_INFO = process.env.MAX_BRIDGE_INFO ?? join3(PROJECT_ROOT, ".bridge.json");
+var BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join3(PROJECT_ROOT, ".bridge.json");
 var json = (data) => ({
   content: [{ type: "text", text: JSON.stringify(data) }]
 });
@@ -20700,18 +20698,18 @@ var fail = (message, data) => ({
   content: [{ type: "text", text: data ? JSON.stringify({ error: message, ...data }) : message }],
   isError: true
 });
-function present(ctx, opts = {}) {
+function describePatch(ctx, show) {
   const selection = ctx.boxes.filter((b) => b.selected).map((b) => b.id);
-  const warnings = opts.warnings === false ? [] : checkPatch(ctx);
+  const warnings = show.warnings ? checkPatch(ctx) : [];
   return {
-    patch: ctx.patch ?? "",
+    patch: ctx.patch,
     objects: ctx.boxes.map((b) => ({
       id: b.id,
       maxclass: b.maxclass,
       text: b.text,
-      ...opts.rect === false ? {} : { rect: b.rect },
-      inlets: b.numinlets,
-      outlets: b.numoutlets,
+      ...show.rect ? { rect: b.rect } : {},
+      ...b.inlets === null ? {} : { inlets: b.inlets },
+      ...b.outlets === null ? {} : { outlets: b.outlets },
       ...b.selected ? { selected: true } : {}
     })),
     ...selection.length ? { selection } : {},
@@ -20719,22 +20717,33 @@ function present(ctx, opts = {}) {
     ...warnings.length ? { warnings } : {}
   };
 }
-var EMPTY = { boxes: [], connections: [] };
+var FULL = { rect: true, warnings: true };
 async function liveContext() {
   return callBridge(BRIDGE_INFO, "get_context");
 }
 async function withContext(fn) {
-  const r = await liveContext();
-  return r.ok && r.context ? fn(r.context, r.note) : fail(r.error ?? "bridge error");
+  const reply = await liveContext();
+  return reply.ok ? fn(reply.context, reply.note) : fail(reply.error, null);
 }
 async function mutate(type, params) {
-  const { context, ok, error, ...rest } = await callBridge(BRIDGE_INFO, type, ...[params]);
-  const warnings = context ? checkPatch(context) : [];
-  const body = { ok, ...rest, ...warnings.length ? { warnings } : {} };
-  return ok ? json(body) : fail(error ?? `${type} failed`, body);
+  const reply = await callBridge(BRIDGE_INFO, type, ...[params]);
+  if (!reply.ok)
+    return fail(reply.error, null);
+  const { ok: _ok, context, ...result } = reply;
+  const warnings = checkPatch(context);
+  const body = { ...result, ...warnings.length ? { warnings } : {} };
+  const errors = "errors" in result && Array.isArray(result.errors) ? result.errors : [];
+  return errors.length ? fail(`${errors.length} item(s) failed \u2014 see errors`, body) : json({ ok: true, ...body });
 }
 var BOX = _enum(["object", "message", "comment"]).optional().describe("object (default) | message (message box; text = content, commas allowed) | comment");
 var PORT = number2().int().nonnegative();
+var CORD = object({
+  from: string2().describe("Source object id"),
+  outlet: PORT,
+  to: string2().describe("Destination object id"),
+  inlet: PORT
+});
+var GUIDE_PAGE_CHARS = 8000;
 var READ = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
 var WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 var DESTROY = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
@@ -20759,17 +20768,17 @@ function createServer() {
     description: "The live patch being edited: `patch` (window title), objects (id, maxclass, text, rect [x,y,w,h]), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live \u2014 see get_object_docs. Call first.",
     inputSchema: object({}),
     annotations: READ
-  }, async () => withContext((ctx, note) => json({ ...present(ctx), ...note ? { note } : {} })));
+  }, async () => withContext((ctx, note) => json({ ...describePatch(ctx, FULL), ...note ? { note } : {} })));
   server.registerTool("get_object_connections", {
     title: "Object connections",
     description: "Inputs and outputs of one object by id.",
     inputSchema: object({ id: string2().describe("Object id from get_patch_context") }),
     annotations: READ
   }, async ({ id }) => withContext((ctx) => {
-    const p = present(ctx, { warnings: false });
+    const p = describePatch(ctx, { rect: true, warnings: false });
     const obj = p.objects.find((o) => o.id === id);
     if (!obj)
-      return fail(`Object "${id}" not found. Ids: ${p.objects.map((o) => o.id).join(", ")}`);
+      return fail(`Object "${id}" not found. Ids: ${p.objects.map((o) => o.id).join(", ")}`, null);
     return json({
       object: obj,
       inputs: p.connections.filter((c) => c.to === id),
@@ -20781,21 +20790,21 @@ function createServer() {
     description: "Search all Max/MSP/Jitter objects by what they do ('delay line', 'lowpass filter', 'midi note in'). Returns name, category, digest, tags, related objects.",
     inputSchema: object({
       query: string2().describe("English keywords"),
-      limit: number2().int().min(1).max(50).optional().describe("Default 12")
+      limit: number2().int().min(1).max(50).default(12)
     }),
     annotations: READ
   }, async ({ query, limit }) => {
     const index = getIndex();
     if (index.length === 0)
-      return fail(`Reference pages not found at ${MAX_REFPAGES}`);
-    const hits = searchIndex(index, query, limit ?? 12).map((e) => ({
+      return fail(`Reference pages not found at ${MAX_REFPAGES}`, null);
+    const hits = searchIndex(index, query, limit).map((e) => ({
       name: e.name,
       category: e.category,
       digest: e.digest,
       tags: e.tags.slice(0, 6),
       seealso: e.seealso.slice(0, 5)
     }));
-    return hits.length ? json(hits) : fail(`No objects matched "${query}". Try other words or search_guide.`);
+    return hits.length ? json(hits) : fail(`No objects matched "${query}". Try other words or search_guide.`, null);
   });
   server.registerTool("get_object_docs", {
     title: "Object reference",
@@ -20805,13 +20814,13 @@ function createServer() {
       item: string2().optional().describe("Message/attribute/argument to expand")
     }),
     annotations: READ
-  }, async ({ name, item }) => {
+  }, async ({ name, item = null }) => {
     const xml = findRefpage(name);
     if (!xml)
-      return fail(`No reference page for "${name}". Check the name with search_objects.`);
+      return fail(`No reference page for "${name}". Check the name with search_objects.`, null);
     if (item) {
       const text = refpageItem(xml, item);
-      return text ? json({ name, item, text }) : fail(`"${name}" has no message/attribute/argument "${item}"`);
+      return text ? json({ name, item, text }) : fail(`"${name}" has no message/attribute/argument "${item}"`, null);
     }
     return json(summarizeRefpage(xml));
   });
@@ -20823,12 +20832,12 @@ function createServer() {
   }, async ({ name }) => {
     const path = findHelpPatch(name);
     if (!path)
-      return fail(`No help patch found for "${name}"`);
+      return fail(`No help patch found for "${name}"`, null);
     try {
       const raw = JSON.parse(readFileSync4(path, "utf-8"));
-      return json({ path, ...present(convertMaxpat(raw), { rect: false }) });
+      return json({ path, ...describePatch(convertMaxpat(raw), { rect: false, warnings: true }) });
     } catch (e) {
-      return fail(`Failed to read ${path}: ${e instanceof Error ? e.message : e}`);
+      return fail(`Failed to read ${path}: ${e instanceof Error ? e.message : e}`, null);
     }
   });
   server.registerTool("search_guide", {
@@ -20836,14 +20845,14 @@ function createServer() {
     description: "Full-text search of the Max User Guide shipped with Max (messages, MSP, polyphony, MC, gen, javascript, pattr, presets\u2026). Returns page paths + snippets; then read_guide.",
     inputSchema: object({
       query: string2().describe("English keywords, e.g. 'line~ envelope'"),
-      limit: number2().int().min(1).max(20).optional()
+      limit: number2().int().min(1).max(20).default(8)
     }),
     annotations: READ
   }, async ({ query, limit }) => {
-    const hits = searchGuide(USERGUIDE_DB, query, limit ?? 8);
+    const hits = searchGuide(USERGUIDE_DB, query, limit);
     if (hits === null)
-      return fail(`User Guide database not found at ${USERGUIDE_DB}`);
-    return hits.length ? json(hits) : fail(`Nothing in the User Guide matched "${query}"`);
+      return fail(`User Guide database not found at ${USERGUIDE_DB}`, null);
+    return hits.length ? json(hits) : fail(`Nothing in the User Guide matched "${query}"`, null);
   });
   server.registerTool("read_guide", {
     title: "Read User Guide page",
@@ -20853,9 +20862,9 @@ function createServer() {
       focus: string2().optional().describe("Word/phrase to centre on")
     }),
     annotations: READ
-  }, async ({ path, focus }) => {
-    const page = readGuide(USERGUIDE_DB, path, focus);
-    return page ? json(page) : fail(`No User Guide page "${path}"`);
+  }, async ({ path, focus = null }) => {
+    const page = readGuide(USERGUIDE_DB, path, focus, GUIDE_PAGE_CHARS);
+    return page ? json(page) : fail(`No User Guide page "${path}"`, null);
   });
   server.registerTool("create_patch_fragment", {
     title: "Build patch fragment",
@@ -20868,12 +20877,13 @@ function createServer() {
         x: number2().optional(),
         y: number2().optional()
       })).min(1),
-      connections: array(object({ from: string2(), outlet: PORT, to: string2(), inlet: PORT })).default([])
+      connections: array(CORD).default([])
     }),
     annotations: WRITE
   }, async ({ objects, connections }) => {
-    const { context } = await liveContext();
-    const placed = layout(objects, connections, originBelow(context ?? EMPTY)).map((o) => ({
+    const live = await liveContext();
+    const unplaced = objects.map((o) => ({ ...o, box: o.box ?? null, x: o.x ?? null, y: o.y ?? null }));
+    const placed = layout(unplaced, connections, originBelow(live.ok ? live.context : EMPTY_PATCH)).map((o) => ({
       name: o.name,
       x: o.x,
       y: o.y,
@@ -20892,22 +20902,22 @@ function createServer() {
       varname: string2().optional().describe("Unique name \u2192 the object's id")
     }),
     annotations: WRITE
-  }, async ({ text, box, x, y, varname }) => {
+  }, async ({ text, box = null, x, y, varname = null }) => {
     const spec = toBoxSpec(text, box);
     if (spec.box === "object" && spec.atoms.length === 0)
-      return fail("empty text");
+      return fail("empty text", null);
     return mutate("create_object", { ...spec, x, y, varname });
   });
   server.registerTool("connect_objects", {
     title: "Connect",
-    description: "Add a patchcord srcId:srcOutlet \u2192 dstId:dstInlet.",
-    inputSchema: object({ srcId: string2(), srcOutlet: PORT, dstId: string2(), dstInlet: PORT }),
+    description: "Add a patchcord from:outlet \u2192 to:inlet (same shape as `connections` in the patch).",
+    inputSchema: CORD,
     annotations: WRITE
   }, async (p) => mutate("connect_objects", p));
   server.registerTool("disconnect_objects", {
     title: "Disconnect",
-    description: "Remove the patchcord srcId:srcOutlet \u2192 dstId:dstInlet (objects stay).",
-    inputSchema: object({ srcId: string2(), srcOutlet: PORT, dstId: string2(), dstInlet: PORT }),
+    description: "Remove the patchcord from:outlet \u2192 to:inlet (objects stay).",
+    inputSchema: CORD,
     annotations: DESTROY
   }, async (p) => mutate("disconnect_objects", p));
   server.registerTool("delete_object", {
@@ -20921,8 +20931,8 @@ function createServer() {
     description: "Live snapshot of the patch the assistant edits",
     mimeType: "application/json"
   }, async (uri) => {
-    const { context, error } = await liveContext();
-    const text = JSON.stringify(context ? present(context) : { error });
+    const live = await liveContext();
+    const text = JSON.stringify(live.ok ? describePatch(live.context, FULL) : { error: live.error });
     return { contents: [{ uri: uri.href, mimeType: "application/json", text }] };
   });
   server.registerResource("object-reference", new ResourceTemplate("max://object/{name}", {
@@ -20930,7 +20940,11 @@ function createServer() {
     complete: {
       name: (value) => getIndex().map((e) => e.name).filter((n) => n.startsWith(value)).slice(0, 50)
     }
-  }), { title: "Max object reference", description: "Compact reference page of a Max object", mimeType: "application/json" }, async (uri, { name }) => {
+  }), {
+    title: "Max object reference",
+    description: "Compact reference page of a Max object",
+    mimeType: "application/json"
+  }, async (uri, { name }) => {
     const xml = findRefpage(String(name));
     return {
       contents: [
@@ -20942,7 +20956,9 @@ function createServer() {
       ]
     };
   });
-  const userPrompt = (text) => ({ messages: [{ role: "user", content: { type: "text", text } }] });
+  const userPrompt = (text) => ({
+    messages: [{ role: "user", content: { type: "text", text } }]
+  });
   server.registerPrompt("build_patch", {
     title: "Build a patch",
     description: "Build something in the current Max patch",

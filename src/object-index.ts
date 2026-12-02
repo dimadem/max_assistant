@@ -92,14 +92,13 @@ export function buildIndex(refpagesRoot: string): ObjectEntry[] {
 }
 
 function tokenize(s: string): string[] {
-	return s.toLowerCase().split(/[^a-z0-9~.]+/).filter((t) => t.length > 1);
+	return s
+		.toLowerCase()
+		.split(/[^a-z0-9~.]+/)
+		.filter((t) => t.length > 1);
 }
 
-export function searchIndex(
-	index: ObjectEntry[],
-	query: string,
-	limit = 15,
-): ObjectEntry[] {
+export function searchIndex(index: ObjectEntry[], query: string, limit: number): ObjectEntry[] {
 	const terms = tokenize(query);
 	if (terms.length === 0) return [];
 	const scored: { e: ObjectEntry; score: number }[] = [];
@@ -136,7 +135,7 @@ export function searchIndex(
 
 // ---------- compact reference page (for get_object_docs) --------------------
 
-export interface RefSummary {
+interface RefSummary {
 	name: string;
 	category: string;
 	digest: string;

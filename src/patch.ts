@@ -1,7 +1,7 @@
 /**
- * Max MSP patch types.
- * Covers the .maxpat JSON format and the patch snapshot used by MCP tools.
- * Connections reference boxes by id — the same shape the model sees.
+ * The patch as the MCP tools see it — one shape for the live patch (from
+ * [v8 bridge.js]) and for .maxpat files (help patches). Connections reference
+ * boxes by id, the same shape the model sees.
  */
 
 /** [x, y, width, height] in pixels */
@@ -16,11 +16,11 @@ export interface Box {
 	/** Full text as typed in the box, e.g. "prepend string" */
 	text: string;
 	rect: Rect;
-	/** Known for .maxpat files (help patches); not readable from a live [v8] patch */
-	numinlets?: number;
-	numoutlets?: number;
-	/** Selected by the user in the patcher (live patch only) */
-	selected?: boolean;
+	/** Port counts: known for .maxpat files, `null` for a live patch ([v8] can't read them) */
+	inlets: number | null;
+	outlets: number | null;
+	/** Selected by the user in the patcher (always false for files) */
+	selected: boolean;
 }
 
 /** A patchcord `from:outlet → to:inlet` (box ids) */
@@ -32,14 +32,17 @@ export interface Connection {
 }
 
 export interface PatchContext {
-	/** Window title of the patch the assistant is editing (live snapshots only) */
-	patch?: string;
+	/** Window title of the live patch; "" for files and when no patch is open */
+	patch: string;
 	boxes: Box[];
 	connections: Connection[];
 }
 
+export const EMPTY_PATCH: PatchContext = { patch: "", boxes: [], connections: [] };
+
 // ---------------------------------------------------------------------------
-// .maxpat JSON shape (raw file format, before conversion)
+// .maxpat JSON — Cycling '74's file format, so its optional fields stay
+// optional here; convertMaxpat is the boundary that turns them into nulls.
 // ---------------------------------------------------------------------------
 
 interface RawBox {
@@ -68,13 +71,15 @@ export interface RawMaxpat {
 export function convertMaxpat(raw: RawMaxpat): PatchContext {
 	const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
 	return {
+		patch: "",
 		boxes: raw.patcher.boxes.map(({ box: b }) => ({
 			id: idOf.get(b.id) ?? b.id,
 			maxclass: b.maxclass,
 			text: b.text ?? "",
 			rect: b.patching_rect,
-			numinlets: b.numinlets,
-			numoutlets: b.numoutlets,
+			inlets: b.numinlets,
+			outlets: b.numoutlets,
+			selected: false,
 		})),
 		connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
 			const from = idOf.get(source[0]);

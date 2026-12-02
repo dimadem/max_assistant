@@ -6,8 +6,7 @@
 import { readFileSync } from "node:fs";
 import type { BridgeCommand, BridgeCommands, BridgeInfo, BridgeReply } from "./types/bridge.ts";
 
-const NOT_RUNNING =
-	"Max assistant is not running. Open max_assistant.maxproj in Max (the [node.script] starts the bridge).";
+const NOT_RUNNING = "The Max bridge is not running. Open max_assistant.maxproj in Max (it starts the bridge).";
 
 export async function callBridge<K extends BridgeCommand>(
 	infoPath: string,
@@ -23,6 +22,6 @@ export async function callBridge<K extends BridgeCommand>(
 		});
 		return (await res.json()) as BridgeReply<K>;
 	} catch {
-		return { ok: false, error: NOT_RUNNING } as BridgeReply<K>;
+		return { ok: false, error: NOT_RUNNING };
 	}
 }
