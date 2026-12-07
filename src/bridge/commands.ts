@@ -22,7 +22,7 @@ function run<K extends BridgeCommand>(type: K, params: BridgeCommands[K]["params
 	return commands[type](params);
 }
 
-/** Runs one command; both transports go through here. */
+/** Runs one command. */
 export function execute(type: string, params: Params): BridgeReply<BridgeCommand> {
 	if (!isCommand(type)) return { ok: false, error: `unknown command: ${type}` };
 	try {

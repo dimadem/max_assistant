@@ -22,22 +22,11 @@ test("a command is its type and the rest as params", () => {
 	expect(parseCommand('{"type":"delete_object","id":"osc"}')).toEqual({
 		ok: true,
 		type: "delete_object",
-		requestId: null,
 		params: { id: "osc" },
 	});
 	expect(parseCommand('{"type":"get_context"}')).toEqual({
 		ok: true,
 		type: "get_context",
-		requestId: null,
-		params: {},
-	});
-});
-
-test("the request id of [node.script] is not a param", () => {
-	expect(parseCommand('{"type":"get_audio","requestId":"r-1"}')).toEqual({
-		ok: true,
-		type: "get_audio",
-		requestId: "r-1",
 		params: {},
 	});
 });

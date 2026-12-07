@@ -103,8 +103,8 @@
                     "numinlets": 1,
                     "numoutlets": 1,
                     "outlettype": [ "" ],
-                    "patching_rect": [ 40.0, 575.0, 180.0, 22.0 ],
-                    "text": "max_assistant.bridge standalone",
+                    "patching_rect": [ 40.0, 575.0, 215.0, 22.0 ],
+                    "text": "max_assistant.bridge http standalone",
                     "varname": "bridge"
                 }
             }

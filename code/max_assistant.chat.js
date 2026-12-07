@@ -1,7 +1,6 @@
 // src/chat/chat.ts
 import { spawn } from "node:child_process";
-import { randomUUID as randomUUID2 } from "node:crypto";
-import { unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { dirname as dirname2, join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
 import Max from "max-api";
@@ -21,97 +20,11 @@ function packageRoot(from) {
   }
 }
 
-// src/chat/bridge-server.ts
-import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
-var isRecord = (v) => typeof v === "object" && v !== null;
-function createBridgeServer(sendToMax, timeoutMs) {
-  const token = randomUUID();
-  const pending = new Map;
-  function handleResult(json) {
-    let reply;
-    try {
-      reply = JSON.parse(json);
-    } catch {
-      return;
-    }
-    if (!isRecord(reply))
-      return;
-    const { requestId, ...result } = reply;
-    if (typeof requestId !== "string" || typeof result["ok"] !== "boolean")
-      return;
-    const done = pending.get(requestId);
-    if (!done)
-      return;
-    pending.delete(requestId);
-    done({ ...result, ok: result["ok"] });
-  }
-  function dispatch(cmd) {
-    const requestId = randomUUID();
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        pending.delete(requestId);
-        resolve({
-          ok: false,
-          error: `Max did not answer "${cmd["type"]}" within ${timeoutMs} ms (is [v8 max_assistant.bridge.js] loaded?)`
-        });
-      }, timeoutMs);
-      pending.set(requestId, (r) => {
-        clearTimeout(timer);
-        resolve(r);
-      });
-      sendToMax(JSON.stringify({ ...cmd, requestId }));
-    });
-  }
-  const server = createServer((req, res) => {
-    const send = (status, body) => {
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify(body));
-    };
-    if (req.method !== "POST" || req.url !== "/command")
-      return send(404, { ok: false, error: "not found" });
-    if (req.headers["x-bridge-token"] !== token)
-      return send(403, { ok: false, error: "bad token" });
-    let body = "";
-    req.on("data", (c) => {
-      body += c;
-    });
-    req.on("end", async () => {
-      let cmd;
-      try {
-        cmd = JSON.parse(body);
-      } catch {
-        return send(400, { ok: false, error: "invalid JSON" });
-      }
-      if (!isRecord(cmd) || typeof cmd["type"] !== "string")
-        return send(400, { ok: false, error: "missing type" });
-      send(200, await dispatch(cmd));
-    });
-  });
-  function listen(firstPort, attempts) {
-    return new Promise((resolve, reject) => {
-      let port = firstPort;
-      const tryNext = () => {
-        server.once("error", (e) => {
-          if (e.code === "EADDRINUSE" && port < firstPort + attempts - 1) {
-            port++;
-            tryNext();
-          } else
-            reject(e);
-        });
-        server.listen(port, "127.0.0.1", () => resolve({ port, token }));
-      };
-      tryNext();
-    });
-  }
-  return { handleResult, dispatch, listen, close: () => server.close() };
-}
-
 // src/chat/claude-stream.ts
-var isRecord2 = (v) => typeof v === "object" && v !== null;
+var isRecord = (v) => typeof v === "object" && v !== null;
 var stringOrNull = (v) => typeof v === "string" ? v : null;
 function parseBlock(raw) {
-  if (!isRecord2(raw))
+  if (!isRecord(raw))
     return { type: "other" };
   if (raw["type"] === "text")
     return { type: "text" };
@@ -120,11 +33,11 @@ function parseBlock(raw) {
   return { type: "other" };
 }
 function parseEvent(raw) {
-  if (!isRecord2(raw))
+  if (!isRecord(raw))
     return { type: "other" };
   if (raw["type"] === "assistant") {
     const message = raw["message"];
-    const content = isRecord2(message) && Array.isArray(message["content"]) ? message["content"] : [];
+    const content = isRecord(message) && Array.isArray(message["content"]) ? message["content"] : [];
     return { type: "assistant", content: content.map(parseBlock) };
   }
   if (raw["type"] === "result") {
@@ -179,14 +92,10 @@ var encodeText = (text) => JSON.stringify({ text });
 // src/chat/chat.ts
 var scriptDir = dirname2(fileURLToPath(import.meta.url));
 var PROJECT_ROOT = packageRoot(scriptDir);
-var BRIDGE_INFO = join2(PROJECT_ROOT, ".bridge.json");
 var MCP_CONFIG = join2(PROJECT_ROOT, ".mcp.json");
 var UI_URL = `file://${join2(PROJECT_ROOT, "ui", "index.html")}`;
 var running = false;
 var CLAUDE_TIMEOUT_MS = 120000;
-var BRIDGE_FIRST_PORT = 7474;
-var BRIDGE_PORT_ATTEMPTS = 20;
-var BRIDGE_TIMEOUT_MS = 1e4;
 var currentSessionId = null;
 var SYSTEM_PROMPT = [
   "You are a Max/MSP assistant embedded in a chat panel inside Max.",
@@ -240,7 +149,7 @@ function claudeArgs(prompt) {
     Max.post(`Running claude (resume ${currentSessionId.slice(0, 8)}…)`);
     return [...args, "--resume", currentSessionId];
   }
-  currentSessionId = randomUUID2();
+  currentSessionId = randomUUID();
   Max.post(`Running claude (new session ${currentSessionId.slice(0, 8)}…)`);
   return [...args, "--session-id", currentSessionId];
 }
@@ -298,7 +207,6 @@ function spawnClaude(prompt) {
 function joinArgs(args) {
   return args.map(String).join(" ");
 }
-var bridge = createBridgeServer((json) => Max.outlet("bridge", "command", json), BRIDGE_TIMEOUT_MS);
 Max.addHandlers({
   prompt: (...args) => {
     const text = joinArgs(args).trim();
@@ -324,20 +232,7 @@ Max.addHandlers({
     setStatus("ready");
     Max.post("Session cleared");
   },
-  bridgeResult: (...args) => bridge.handleResult(joinArgs(args)),
   target: (...args) => sendText(UI_IN.target, joinArgs(args))
-});
-try {
-  const info = await bridge.listen(BRIDGE_FIRST_PORT, BRIDGE_PORT_ATTEMPTS);
-  writeFileSync(BRIDGE_INFO, JSON.stringify(info));
-  Max.post(`Bridge listening on 127.0.0.1:${info.port}`);
-} catch (e) {
-  Max.post(`Bridge failed to start: ${e}`);
-}
-process.on("exit", () => {
-  try {
-    unlinkSync(BRIDGE_INFO);
-  } catch {}
 });
 Max.outlet("url", UI_URL);
 setStatus("ready");

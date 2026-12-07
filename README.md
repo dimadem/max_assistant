@@ -12,8 +12,8 @@ The package adds two patchers to Max's **Extras** menu:
   executes patch commands against the live patcher. This is all an external
   MCP client needs.
 - **Max Assistant Chat** — a `[jweb]` chat whose `[node.script]` spawns the
-  `claude` CLI. It runs its own copy of the bridge endpoint in Node and
-  forwards commands to its own `[max_assistant.bridge]`.
+  `claude` CLI. Its bridge, `[max_assistant.bridge http standalone]`, serves
+  the same endpoint as the one in the Bridge patcher.
 
 `[max_assistant.bridge]` is an abstraction (`patchers/`): the
 `[v8 max_assistant.bridge.js]` script plus the Max objects it needs around it:
@@ -38,15 +38,14 @@ the tools are sent as MCP server `instructions`, so every client gets them.
         │ stdio (MCP)                                     │ stdio (MCP)
         ▼                                                 ▼
  code/mcp-server.js ──HTTP 127.0.0.1 (.bridge.json: port + token)──►
-        [max_assistant.bridge http]                        (Bridge patcher)
-        [node.script] ──`command`──► [max_assistant.bridge]    (Chat patcher)
+        [max_assistant.bridge http standalone]   (Bridge patcher or Chat patcher)
                                               │
                                               ▼
                                         live patcher
 ```
 
-The last bridge to start owns `.bridge.json`, so open one of the two
-patchers, not both.
+Both patchers serve the endpoint the same way: the last bridge to start
+writes `.bridge.json`, so open one of the two patchers, not both.
 
 Nothing is saved to disk and nothing polls: commands are request/response
 messages, and the patch is read live (`Patcher.apply` + `Maxobj.patchcords`).
@@ -349,6 +348,7 @@ window.max.setDict("name", { a: 1, b: 2 });
 | Max → jweb  | `status`          | `{"text":"…"}` — status-bar content      |
 | Max → jweb  | `busy <0\|1>`     | lock/unlock input + show progress        |
 | Max → jweb  | `clearChat`       | wipe the log                             |
+| Max → jweb  | `target`          | `{"text":"…"}` — patch the agent edits   |
 
 In the patch the routing is:
 
@@ -360,11 +360,11 @@ In the patch the routing is:
                                             │
                                             ▼
                                    [route bridge]
-                                     │          │
+            pin, unpin, reset, report │          │
                                      ▼          ▼
-                             [max_assistant.bridge]   [jweb]    ← everything that
-                                   │               isn't "bridge"
-                                   └──► bridgeResult ──► [node.script]
+          [max_assistant.bridge http standalone]   [jweb]    ← everything that
+                                   │                isn't "bridge"
+                                   └──► target ──► [node.script]
 ```
 
 ### DevTools
@@ -380,7 +380,8 @@ Elements — are available against the live `jweb` page.
 - `javascript/max_assistant.bridge.js` — reloaded by `[v8]` (`autowatch: 1`)
   when `bun run build:bridge` rewrites it. The reloaded script has forgotten
   the target, the location and the ids, and knows no patch until a patcher
-  window of Max has been in front.
+  window of Max has been in front. It starts a new HTTP server and writes a
+  new token to `.bridge.json`.
 - `patchers/max_assistant.bridge.maxpat` — Max reloads the open instances
   when the file is saved. Do not save it while Max has a window the bridge
   made itself (the "assistant work" patcher) open: Max 9.2.1 crashed once
@@ -411,6 +412,7 @@ src/                    by where the code runs
     resources.ts        max://patch/current, max://object/{name}
     prompts.ts          build_patch, explain_patch, debug_patch
     bridge-client.ts    calls the bridge (.bridge.json)
+    fake-bridge.ts      test-only: the bridge endpoint with canned answers, for the tests
     patch-view.ts       the patch as the model sees it; warnings: feedback loops, jbogus objects
     max-docs.ts         Max.app doc paths: refpages, help patches, User Guide db
     object-index.ts     search index over *.maxref.xml
@@ -425,7 +427,7 @@ src/                    by where the code runs
       console.ts        get_console: bridge console log → tool answer
       audio.ts          measure_audio (meter readings → dBFS, findings), set_audio
   bridge/               the script in Max's [v8] (own tsconfig.json: no DOM, no Node)
-    bridge.ts           entry: [v8] setup, message handlers (`command`, `pin`, `reset`, …)
+    bridge.ts           entry: [v8] setup, message handlers (`pin`, `reset`, `console_line`, …)
     max.d.ts            Max's JavaScript API, as far as the bridge uses it
     commands.ts         the command table, typed by the contract; `execute`
     handler.ts          handler and outcome types
@@ -447,9 +449,8 @@ src/                    by where the code runs
     audio.ts            audio: the `audio_*` messages, measure / get / set_audio
     audio-window.ts     the time window of a measurement
   chat/                 the in-Max chat
-    chat.ts             [node.script] entry: chat, spawns claude, runs the bridge
+    chat.ts             [node.script] entry: chat, spawns claude, pin / reset / target with the bridge
     claude-stream.ts    stream-json parsing + status lines for the chat
-    bridge-server.ts    local HTTP endpoint → `command` to [v8], awaits `bridgeResult`
     ui-protocol.ts      Max ↔ jweb selectors and JSON text codec
     ui/app.ts           the [jweb] page
 scripts/
@@ -483,10 +484,11 @@ and run `bun run build`.
 1. `[jweb]` → `prompt <text>` → `chat.ts` spawns
    `claude --print --mcp-config .mcp.json --strict-mcp-config --session-id|--resume`.
 2. Claude calls MCP tools; each tool POSTs to the bridge
-   (`127.0.0.1:<port>/command`, header `x-bridge-token`).
-3. `chat.ts` forwards `command <json>` to `[v8]`; the bridge picks the
-   target patcher, runs the command, replies `bridgeResult <json>` (mutations
-   include a fresh snapshot, which the MCP server turns into `warnings`).
+   (`127.0.0.1:<port>/command`, header `x-bridge-token`), which the chat
+   patcher's `[max_assistant.bridge http standalone]` serves in `[v8]`.
+3. The bridge picks the target patcher, runs the command and answers the
+   request (mutations include a fresh snapshot, which the MCP server turns
+   into `warnings`).
 4. The final answer goes to `[jweb]` as `appendAssistant`.
 
 `new chat` resets the Claude session and the bridge's target, location and id registry.

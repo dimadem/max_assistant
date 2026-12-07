@@ -776,16 +776,15 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   }
   function parseCommand(text) {
     let type;
-    let requestId;
     let params;
     try {
-      ({ type, requestId, ...params } = JSON.parse(text) ?? {});
+      ({ type, ...params } = JSON.parse(text) ?? {});
     } catch {
       return { ok: false, error: "invalid JSON" };
     }
     if (typeof type !== "string")
       return { ok: false, error: "missing type" };
-    return { ok: true, type, requestId: typeof requestId === "string" ? requestId : null, params };
+    return { ok: true, type, params };
   }
 
   // src/bridge/http.ts
@@ -901,7 +900,7 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   }
 
   // src/bridge/bridge.ts
-  var VERSION = "v36";
+  var VERSION = "v37";
   globalThis.autowatch = 1;
   globalThis.inlets = 1;
   globalThis.outlets = 1;
@@ -911,15 +910,6 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   loadbang();
   if (jsarguments.indexOf("http") > 0)
     startHttp();
-  function command(...atoms) {
-    const cmd = parseCommand(atoms.join(" "));
-    if (!cmd.ok) {
-      post(`bridge: bad command: ${cmd.error}
-`);
-      return;
-    }
-    outlet(0, "bridgeResult", JSON.stringify({ requestId: cmd.requestId, ...execute(cmd.type, cmd.params) }));
-  }
   function report() {
     reportTarget(true);
   }
@@ -938,7 +928,6 @@ ${e instanceof Error ? e.stack ?? "" : ""}
     audio_peak,
     audio_rms,
     audio_sr,
-    command,
     console_error_type,
     console_line,
     loadbang,

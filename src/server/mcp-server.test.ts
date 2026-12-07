@@ -7,8 +7,8 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createBridgeServer } from "../chat/bridge-server.ts";
 import type { Box, PatchContext } from "../shared/patch.ts";
+import { serveFakeBridge } from "./fake-bridge.ts";
 import { MAX_REFPAGES } from "./max-docs.ts";
 
 const REFUSED_CORD = "Max refused the cord";
@@ -97,14 +97,14 @@ function answer(cmd: Command): object {
 			return { ok: true, id: "new", maxclass: "newobj", context };
 	}
 }
-const bridge = createBridgeServer((json) => {
-	const { requestId, ...cmd } = JSON.parse(json);
+const bridge = serveFakeBridge((body) => {
+	const cmd: Command = JSON.parse(body);
 	seen.push(cmd);
 	seenAt.push(Date.now());
-	bridge.handleResult(JSON.stringify({ requestId, ...answer(cmd) }));
-}, 2000);
+	return answer(cmd);
+});
 const infoPath = join(mkdtempSync(join(tmpdir(), "mcp-")), ".bridge.json");
-writeFileSync(infoPath, JSON.stringify(await bridge.listen(17574, 20)));
+writeFileSync(infoPath, JSON.stringify(bridge.info));
 
 const server = Bun.spawn(["bun", join(import.meta.dir, "mcp-server.ts")], {
 	stdin: "pipe",
@@ -151,7 +151,7 @@ send({ method: "notifications/initialized" });
 
 afterAll(() => {
 	server.kill();
-	bridge.close();
+	bridge.stop();
 });
 
 test("create_object refuses an object that runs code without asking Max", async () => {

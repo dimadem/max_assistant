@@ -1,28 +1,21 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Max from "max-api";
 import { packageRoot } from "../shared/package-root.ts";
-import { createBridgeServer } from "./bridge-server.ts";
 import { lineParser, type StreamEvent, statusFor } from "./claude-stream.ts";
 import { encodeText, UI_IN, type UIInSelector } from "./ui-protocol.ts";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 // Built: scriptDir = <root>/code. Run from source: <root>/src/chat.
 const PROJECT_ROOT = packageRoot(scriptDir);
-const BRIDGE_INFO = join(PROJECT_ROOT, ".bridge.json");
 const MCP_CONFIG = join(PROJECT_ROOT, ".mcp.json");
 const UI_URL = `file://${join(PROJECT_ROOT, "ui", "index.html")}`;
 
 // One claude run at a time; it resumes the same session.
 let running = false;
 const CLAUDE_TIMEOUT_MS = 120_000;
-
-const BRIDGE_FIRST_PORT = 7474;
-const BRIDGE_PORT_ATTEMPTS = 20;
-const BRIDGE_TIMEOUT_MS = 10_000;
 
 // Continues the same Claude session across prompts so the agent remembers
 // prior messages. Reset by the "clear" handler.
@@ -157,8 +150,6 @@ function joinArgs(args: unknown[]): string {
 	return args.map(String).join(" ");
 }
 
-const bridge = createBridgeServer((json) => Max.outlet("bridge", "command", json), BRIDGE_TIMEOUT_MS);
-
 Max.addHandlers({
 	prompt: (...args: unknown[]) => {
 		const text = joinArgs(args).trim();
@@ -184,22 +175,8 @@ Max.addHandlers({
 		setStatus("ready");
 		Max.post("Session cleared");
 	},
-	bridgeResult: (...args: unknown[]) => bridge.handleResult(joinArgs(args)),
 	// [v8] reports which patch the agent will edit; forward to the chat header.
 	target: (...args: unknown[]) => sendText(UI_IN.target, joinArgs(args)),
-});
-
-try {
-	const info = await bridge.listen(BRIDGE_FIRST_PORT, BRIDGE_PORT_ATTEMPTS);
-	writeFileSync(BRIDGE_INFO, JSON.stringify(info));
-	Max.post(`Bridge listening on 127.0.0.1:${info.port}`);
-} catch (e) {
-	Max.post(`Bridge failed to start: ${e}`);
-}
-process.on("exit", () => {
-	try {
-		unlinkSync(BRIDGE_INFO);
-	} catch {}
 });
 
 // Tell [jweb] which page to load. Doing it from here (instead of hardcoding
