@@ -1,6 +1,7 @@
 /**
- * Static checks on a live patch snapshot, so the agent learns about problems
- * Max only reports in its console (which the agent can't read).
+ * The patch as the model sees it: a snapshot trimmed for the answer, and
+ * warnings from static checks on it, so the agent learns about problems Max
+ * only reports in its console.
  */
 
 import { type Box, className, type PatchContext } from "../shared/patch.ts";
@@ -52,3 +53,33 @@ export function checkPatch(ctx: PatchContext): string[] {
 		);
 	return [...loops, ...bogus];
 }
+
+export function warningsOf(ctx: PatchContext): { warnings: string[] } | null {
+	const warnings = checkPatch(ctx);
+	return warnings.length ? { warnings } : null;
+}
+
+// Fields that carry nothing (null port counts, unselected, not a subpatcher,
+// no warnings) are left out to keep the answer short.
+export function describePatch(ctx: PatchContext, show: { path: boolean; rect: boolean; warnings: boolean }) {
+	const selection = ctx.boxes.filter((b) => b.selected).map((b) => b.id);
+	return {
+		patch: ctx.patch,
+		...(show.path ? { path: ctx.path } : {}),
+		objects: ctx.boxes.map((b) => ({
+			id: b.id,
+			maxclass: b.maxclass,
+			text: b.text,
+			...(show.rect ? { rect: b.rect } : {}),
+			...(b.inlets === null ? {} : { inlets: b.inlets }),
+			...(b.outlets === null ? {} : { outlets: b.outlets }),
+			...(b.selected ? { selected: true } : {}),
+			...(b.subpatcher ? { subpatcher: true } : {}),
+		})),
+		...(selection.length ? { selection } : {}),
+		connections: ctx.connections,
+		...(show.warnings ? warningsOf(ctx) : null),
+	};
+}
+
+export const FULL = { path: true, rect: true, warnings: true } as const;

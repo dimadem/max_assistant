@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ConsoleEntry } from "../shared/bridge-contract.ts";
+import type { ConsoleEntry } from "../../shared/bridge-contract.ts";
 import { consoleReport } from "./console.ts";
 
 const error: ConsoleEntry = { seq: 5, kind: "error", source: "newobj", text: "nosuchthing: No such object" };

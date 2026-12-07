@@ -1,9 +1,3 @@
-// src/server/mcp-server.ts
-import { readFileSync as readFileSync4 } from "node:fs";
-import { dirname as dirname2, join as join4 } from "node:path";
-import { setTimeout as sleep2 } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
-
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -20262,6 +20256,48 @@ function serveStdio(factory, options = {}) {
 function toError(value) {
   return value instanceof Error ? value : new Error(String(value));
 }
+
+// src/server/instructions.ts
+var INSTRUCTIONS = `Build and inspect Max/MSP patches in the user's running Max.
+
+Selection: objects the user selected in Max are listed in get_patch_context → \`selection\`. "this / these / the selected / выделенное" refers to them; build around or modify them.
+
+Workflow
+1. get_patch_context — which patch you edit (\`patch\`) and the subpatcher you are in (\`path\`), objects, connections (by id), warnings.
+2. Unknown object → search_objects. How-to / idioms (line~ envelopes, poly~, pattr, MC…) → search_guide + read_guide.
+3. Before using inlets, modes, attributes or arguments → get_object_docs (pass \`item\` for the full text of one message/attribute, e.g. mode lists). get_object_help shows a working example. Never guess.
+4. Build with create_patch_fragment (many boxes + cords in one call; omit x/y for auto-layout below existing objects). Fix with connect/disconnect/delete.
+5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
+6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
+
+Patches: edits go to the patch window the user focused last; list_patches shows the open ones and select_patch locks edits to one.
+Subpatchers: a box with \`subpatcher: true\` ('p name') is entered with open_subpatcher and left with close_subpatcher; in between every tool works on that level. Create one with the text 'p name'; 'inlet' / 'outlet' objects inside it become its ports.
+
+Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
+Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the literal content ('1 10, 0 500'); comments box:'comment'. Hand-typed message boxes read back with empty text.
+Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live patch doesn't expose port counts, so take them from get_object_docs. Every patchcord is verified: if Max refused one, the error carries the documented \`ports\` of the two objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
+Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused: ask the user to add them by hand.`;
+// src/server/prompts.ts
+var userPrompt = (text) => ({
+  messages: [{ role: "user", content: { type: "text", text } }]
+});
+function registerPrompts(server) {
+  server.registerPrompt("build_patch", {
+    title: "Build a patch",
+    description: "Build something in the current Max patch",
+    argsSchema: object({ description: string2().describe("What to build, e.g. 'a 3-band EQ on adc~'") })
+  }, ({ description }) => userPrompt(`In my current Max patch, build: ${description}
+
+Read the patch first, look up every object you're unsure about (search_objects / get_object_docs / search_guide), build it with create_patch_fragment, fix all warnings, then tell me how to test it.`));
+  server.registerPrompt("explain_patch", { title: "Explain this patch", description: "Explain what the current Max patch does" }, () => userPrompt("Explain what my current Max patch does: signal/message flow from inputs to outputs, the role of each part, and anything that looks unfinished. Use get_patch_context and get_object_docs where needed."));
+  server.registerPrompt("debug_patch", { title: "Find problems", description: "Find and fix problems in the current Max patch" }, () => userPrompt("Find problems in my current Max patch: warnings, invalid objects, unconnected inlets that need input, wrong inlet usage, gain staging (e.g. a *~ multiplied by 0), missing ezdac~/dac~. List them, then fix the clear ones and ask before anything ambiguous."));
+}
+
+// src/server/bridge-client.ts
+import { readFileSync } from "node:fs";
+import { dirname as dirname2, join as join2 } from "node:path";
+import { fileURLToPath } from "node:url";
+
 // src/shared/package-root.ts
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20277,89 +20313,11 @@ function packageRoot(from) {
   }
 }
 
-// src/shared/patch.ts
-function className(b) {
-  if (b.maxclass === "newobj" || b.maxclass === "jbogus") {
-    return b.text.trim().split(/\s+/)[0] || b.maxclass;
-  }
-  return b.maxclass;
-}
-var EMPTY_PATCH = { patch: "", path: [], boxes: [], connections: [] };
-function convertMaxpat(raw) {
-  const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
-  return {
-    patch: "",
-    path: [],
-    boxes: raw.patcher.boxes.map(({ box: b }) => ({
-      id: idOf.get(b.id) ?? b.id,
-      maxclass: b.maxclass,
-      text: b.text ?? "",
-      rect: b.patching_rect,
-      inlets: b.numinlets,
-      outlets: b.numoutlets,
-      selected: false,
-      subpatcher: b.maxclass === "newobj" && b.patcher?.classnamespace === "box"
-    })),
-    connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
-      const from = idOf.get(source[0]);
-      const to = idOf.get(destination[0]);
-      return from && to ? [{ from, outlet: source[1], to, inlet: destination[1] }] : [];
-    })
-  };
-}
-
-// src/server/audio.ts
-function dbfs(amplitude) {
-  return amplitude > 0 ? Math.round(200 * Math.log10(amplitude)) / 10 : null;
-}
-function findings(dsp, channels) {
-  if (!dsp)
-    return ["Audio is off: nothing was measured. Turn it on with set_audio."];
-  const silent = channels.filter((c) => c.peak === 0);
-  if (silent.length === channels.length)
-    return ["Silent: no signal reached the audio output."];
-  return [
-    ...channels.filter((c) => c.peak >= 1).map((c) => `Clipping: channel ${c.channel} peaks at or above 1.0 (0 dBFS).`),
-    ...silent.map((c) => `Channel ${c.channel} is silent while another is not.`)
-  ];
-}
-function audioReport(result) {
-  if (!result.metering)
-    return null;
-  const channels = result.channels.map((level, i) => ({
-    channel: i + 1,
-    peak: level.peak,
-    rms: level.rms,
-    peak_dbfs: dbfs(level.peak),
-    rms_dbfs: dbfs(level.rms)
-  }));
-  return { dsp: result.dsp, seconds: result.seconds, channels, findings: findings(result.dsp, channels) };
-}
-
-// src/server/box-spec.ts
-var NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
-var PREFIX = /^(message|msg|comment)\b\s*/;
-function toAtoms(text, splitPunctuation) {
-  const spaced = splitPunctuation ? text.replace(/([,;])/g, " $1 ") : text;
-  return spaced.trim().split(/\s+/).filter(Boolean).map((t) => NUMBER.test(t) ? Number(t) : t);
-}
-function kindOf(prefix) {
-  return prefix === "comment" ? "comment" : "message";
-}
-function toBoxSpec(text, box) {
-  let content = text.trim();
-  const m = PREFIX.exec(content);
-  const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
-  if (kind === "object")
-    return { box: kind, atoms: toAtoms(content, false), text: content };
-  if (m?.[1] && kindOf(m[1]) === kind)
-    content = content.slice(m[0].length);
-  return { box: kind, atoms: toAtoms(content, true), text: content };
-}
-
 // src/server/bridge-client.ts
-import { readFileSync } from "node:fs";
+var PROJECT_ROOT = packageRoot(dirname2(fileURLToPath(import.meta.url)));
+var BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join2(PROJECT_ROOT, ".bridge.json");
 var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge (or Max Assistant Chat).";
+var bareBridge = (cannot) => `This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge / Chat, or [max_assistant.bridge http] in the patch).`;
 async function callBridge(infoPath, type, params) {
   try {
     const info = JSON.parse(readFileSync(infoPath, "utf-8"));
@@ -20375,165 +20333,14 @@ async function callBridge(infoPath, type, params) {
   }
 }
 
-// src/server/console.ts
-function consoleReport(result, errorsOnly) {
-  if (!result.capturing)
-    return null;
-  const entries = errorsOnly ? result.entries.filter((e) => e.kind === "error") : result.entries;
-  return { entries, next: result.next };
-}
-
-// src/server/port-hints.ts
-var NOTE = "Ports as documented for the object's defaults. Objects whose ports depend on their arguments (pack, route, trigger…) may have more or fewer.";
-function portHints(cords, ctx, reference) {
-  const classOf = new Map(ctx.boxes.map((b) => [b.id, className(b)]));
-  const outlets = {};
-  const inlets = {};
-  for (const cord of cords) {
-    const from = classOf.get(cord.from) ?? null;
-    const to = classOf.get(cord.to) ?? null;
-    if (from === null || to === null)
-      continue;
-    const source = reference(from);
-    const destination = reference(to);
-    if (source)
-      outlets[from] = source.outlets;
-    if (destination)
-      inlets[to] = destination.inlets;
-  }
-  const found = Object.keys(outlets).length + Object.keys(inlets).length;
-  return found ? { outlets, inlets, note: NOTE } : null;
-}
-
-// src/server/fragment.ts
-function fragmentReport(result, refused, reference) {
-  const created = new Map(result.objects.map((o) => [o.name, o.id]));
-  const idOf = (ref) => created.get(ref) ?? ref;
-  const cords = result.failed.connections.map((c) => ({ ...c, from: idOf(c.from), to: idOf(c.to) }));
-  return {
-    objects: result.objects,
-    connected: result.connected,
-    failed: { objects: [...refused, ...result.failed.objects], connections: result.failed.connections },
-    ports: portHints(cords, result.context, reference)
-  };
-}
-
-// src/server/guide.ts
-import { existsSync as existsSync2 } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-var cached2 = null;
-function open(dbPath) {
-  if (cached2?.path === dbPath)
-    return cached2.db;
-  if (!existsSync2(dbPath))
-    return null;
-  const db = new DatabaseSync(dbPath, { readOnly: true });
-  cached2 = { path: dbPath, db };
-  return db;
-}
-function text(row, column) {
-  const value = row[column];
-  return typeof value === "string" ? value : "";
-}
-var toHit = (row) => ({
-  path: text(row, "path"),
-  title: text(row, "title"),
-  description: text(row, "description"),
-  snippet: text(row, "snippet")
-});
-function ftsTerms(query) {
-  return query.toLowerCase().replace(/[^a-z0-9~\s]/g, " ").split(/\s+/).filter((t) => t.length > 1).map((t) => t.replace(/~/g, "")).filter(Boolean);
-}
-function searchGuide(dbPath, query, limit) {
-  const db = open(dbPath);
-  if (!db)
-    return null;
-  const terms = ftsTerms(query);
-  if (terms.length === 0)
-    return [];
-  const sql = `SELECT p.path, p.title, p.description,
-		snippet(pages_fts, '«', '»', '…', 2, 20) AS snippet,
-		length(offsets(pages_fts)) AS weight
-		FROM pages_fts JOIN pages p ON p.id = pages_fts.docid
-		WHERE pages_fts MATCH ? ORDER BY weight DESC LIMIT ?`;
-  const statement = db.prepare(sql);
-  let hits = statement.all(terms.join(" "), limit).map(toHit);
-  if (hits.length < 3 && terms.length > 1) {
-    const seen = new Set(hits.map((h) => h.path));
-    const more = statement.all(terms.join(" OR "), limit).map(toHit);
-    hits = hits.concat(more.filter((h) => !seen.has(h.path))).slice(0, limit);
-  }
-  return hits;
-}
-function readGuide(dbPath, path, focus, maxChars) {
-  const db = open(dbPath);
-  if (!db)
-    return null;
-  const row = db.prepare("SELECT title, path, body FROM pages WHERE path = ?").get(path);
-  if (!row)
-    return null;
-  const page = { title: text(row, "title"), path: text(row, "path") };
-  const body = text(row, "body");
-  if (body.length <= maxChars)
-    return { ...page, text: body, truncated: false };
-  let start = 0;
-  if (focus) {
-    const lower = body.toLowerCase();
-    const at = [focus.toLowerCase(), ...ftsTerms(focus)].map((t) => lower.indexOf(t)).find((i) => i >= 0) ?? -1;
-    if (at > 0)
-      start = Math.max(0, Math.min(at - maxChars / 4, body.length - maxChars));
-  }
-  return { ...page, text: body.slice(start, start + maxChars), truncated: true };
-}
-
-// src/server/layout.ts
-var COL = 150;
-var ROW = 50;
-var MARGIN = 40;
-function originBelow(ctx) {
-  if (ctx.boxes.length === 0)
-    return { x: MARGIN, y: MARGIN };
-  const x = Math.min(...ctx.boxes.map((b) => b.rect[0]));
-  const bottom = Math.max(...ctx.boxes.map((b) => b.rect[1] + b.rect[3]));
-  return { x: Math.max(x, MARGIN), y: bottom + MARGIN };
-}
-function layout(objects, edges, origin) {
-  const names = new Set(objects.map((o) => o.name));
-  const local = edges.filter((e) => names.has(e.from) && names.has(e.to) && e.from !== e.to);
-  const depth = new Map(objects.map((o) => [o.name, 0]));
-  for (let pass = 0;pass < objects.length; pass++) {
-    let changed = false;
-    for (const e of local) {
-      const d = (depth.get(e.from) ?? 0) + 1;
-      if (d > (depth.get(e.to) ?? 0) && d < objects.length) {
-        depth.set(e.to, d);
-        changed = true;
-      }
-    }
-    if (!changed)
-      break;
-  }
-  const colInRow = new Map;
-  return objects.map((o) => {
-    const d = depth.get(o.name) ?? 0;
-    const col = colInRow.get(d) ?? 0;
-    colInRow.set(d, col + 1);
-    return {
-      ...o,
-      x: o.x ?? origin.x + col * COL,
-      y: o.y ?? origin.y + d * ROW
-    };
-  });
-}
-
 // src/server/max-docs.ts
-import { existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
 import { homedir } from "node:os";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 
 // src/server/object-index.ts
-import { existsSync as existsSync3, readdirSync, readFileSync as readFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
+import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2 } from "node:fs";
+import { join as join3 } from "node:path";
 function decodeEntities(s) {
   return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 }
@@ -20570,17 +20377,17 @@ function parseRefpage(xml) {
 }
 function buildIndex(refpagesRoot) {
   const out = [];
-  if (!existsSync3(refpagesRoot))
+  if (!existsSync2(refpagesRoot))
     return out;
   for (const dir of readdirSync(refpagesRoot, { withFileTypes: true })) {
     if (!dir.isDirectory())
       continue;
-    const dirPath = join2(refpagesRoot, dir.name);
+    const dirPath = join3(refpagesRoot, dir.name);
     for (const file of readdirSync(dirPath)) {
       if (!file.endsWith(".maxref.xml"))
         continue;
       try {
-        const entry = parseRefpage(readFileSync2(join2(dirPath, file), "utf-8"));
+        const entry = parseRefpage(readFileSync2(join3(dirPath, file), "utf-8"));
         if (entry)
           out.push(entry);
       } catch {}
@@ -20699,36 +20506,36 @@ var MAX_REFPAGES = `${C74}/docs/refpages`;
 var USERGUIDE_DB = `${C74}/docs/userguide/userguide_search.sqlite`;
 var MAX_APP_HELP = `${C74}/help`;
 var MAX_USER_ROOTS = [
-  join3(homedir(), "Documents/Max 9/Library"),
-  join3(homedir(), "Documents/Max 9/Packages"),
+  join4(homedir(), "Documents/Max 9/Library"),
+  join4(homedir(), "Documents/Max 9/Packages"),
   "/Users/Shared/Max 9/Packages"
 ];
 var REF_DIRS = ["max-ref", "msp-ref", "jit-ref", "m4l-ref"];
 function findHelpPatch(maxclass) {
   const filename = `${maxclass}.maxhelp`;
-  if (existsSync4(MAX_APP_HELP)) {
+  if (existsSync3(MAX_APP_HELP)) {
     try {
-      const flat = join3(MAX_APP_HELP, filename);
-      if (existsSync4(flat))
+      const flat = join4(MAX_APP_HELP, filename);
+      if (existsSync3(flat))
         return flat;
       for (const entry of readdirSync2(MAX_APP_HELP, { withFileTypes: true })) {
         if (!entry.isDirectory())
           continue;
-        const p = join3(MAX_APP_HELP, entry.name, filename);
-        if (existsSync4(p))
+        const p = join4(MAX_APP_HELP, entry.name, filename);
+        if (existsSync3(p))
           return p;
       }
     } catch {}
   }
   for (const root of MAX_USER_ROOTS) {
-    if (!existsSync4(root))
+    if (!existsSync3(root))
       continue;
     try {
       for (const entry of readdirSync2(root, { withFileTypes: true })) {
         if (!entry.isDirectory())
           continue;
-        const p = join3(root, entry.name, "help", filename);
-        if (existsSync4(p))
+        const p = join4(root, entry.name, "help", filename);
+        if (existsSync3(p))
           return p;
       }
     } catch {}
@@ -20737,16 +20544,51 @@ function findHelpPatch(maxclass) {
 }
 function findRefpage(name) {
   for (const dir of REF_DIRS) {
-    const p = join3(MAX_REFPAGES, dir, `${name}.maxref.xml`);
-    if (existsSync4(p))
+    const p = join4(MAX_REFPAGES, dir, `${name}.maxref.xml`);
+    if (existsSync3(p))
       return readFileSync3(p, "utf-8");
   }
   return null;
 }
+function reference(name) {
+  const xml = findRefpage(name);
+  return xml ? summarizeRefpage(xml) : null;
+}
 var objectIndex = null;
 var getIndex = () => objectIndex ??= buildIndex(MAX_REFPAGES);
 
-// src/server/patch-checks.ts
+// src/shared/patch.ts
+function className(b) {
+  if (b.maxclass === "newobj" || b.maxclass === "jbogus") {
+    return b.text.trim().split(/\s+/)[0] || b.maxclass;
+  }
+  return b.maxclass;
+}
+var EMPTY_PATCH = { patch: "", path: [], boxes: [], connections: [] };
+function convertMaxpat(raw) {
+  const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
+  return {
+    patch: "",
+    path: [],
+    boxes: raw.patcher.boxes.map(({ box: b }) => ({
+      id: idOf.get(b.id) ?? b.id,
+      maxclass: b.maxclass,
+      text: b.text ?? "",
+      rect: b.patching_rect,
+      inlets: b.numinlets,
+      outlets: b.numoutlets,
+      selected: false,
+      subpatcher: b.maxclass === "newobj" && b.patcher?.classnamespace === "box"
+    })),
+    connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
+      const from = idOf.get(source[0]);
+      const to = idOf.get(destination[0]);
+      return from && to ? [{ from, outlet: source[1], to, inlet: destination[1] }] : [];
+    })
+  };
+}
+
+// src/server/patch-view.ts
 var isSignal = (b) => className(b).endsWith("~");
 var BREAKS_LOOP = new Set(["tapin~", "tapout~", "delwrite~", "delread~"]);
 var loopCarrier = (b) => b !== null && isSignal(b) && !BREAKS_LOOP.has(className(b));
@@ -20788,38 +20630,6 @@ function checkPatch(ctx) {
   const bogus = ctx.boxes.filter((b) => b.maxclass === "jbogus").map((b) => `${label(b.id)} is not a valid Max object (shown with a dashed border). Find the right name with search_objects.`);
   return [...loops, ...bogus];
 }
-
-// src/server/safety.ts
-var RUNS_CODE = new Set([
-  "js",
-  "jsui",
-  "v8",
-  "v8ui",
-  "v8.codebox",
-  "jstrigger",
-  "node.script",
-  "node.codebox",
-  "mxj",
-  "mxj~",
-  "jit.gl.lua"
-]);
-function refusal(spec) {
-  if (spec.box !== "object")
-    return null;
-  const name = String(spec.atoms[0] ?? "").toLowerCase();
-  return RUNS_CODE.has(name) ? `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.` : null;
-}
-
-// src/server/mcp-server.ts
-var PROJECT_ROOT = packageRoot(dirname2(fileURLToPath(import.meta.url)));
-var BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join4(PROJECT_ROOT, ".bridge.json");
-var json = (data) => ({
-  content: [{ type: "text", text: JSON.stringify(data) }]
-});
-var fail = (message, data) => ({
-  content: [{ type: "text", text: data ? JSON.stringify({ error: message, ...data }) : message }],
-  isError: true
-});
 function warningsOf(ctx) {
   const warnings = checkPatch(ctx);
   return warnings.length ? { warnings } : null;
@@ -20845,119 +20655,97 @@ function describePatch(ctx, show) {
   };
 }
 var FULL = { path: true, rect: true, warnings: true };
-async function liveContext() {
-  return callBridge(BRIDGE_INFO, "get_context", {});
+
+// src/server/resources.ts
+function registerResources(server) {
+  server.registerResource("current-patch", "max://patch/current", {
+    title: "Current Max patch",
+    description: "Live snapshot of the patch the assistant edits",
+    mimeType: "application/json"
+  }, async (uri) => {
+    const live = await callBridge(BRIDGE_INFO, "get_context", {});
+    const text = JSON.stringify(live.ok ? describePatch(live.context, FULL) : { error: live.error });
+    return { contents: [{ uri: uri.href, mimeType: "application/json", text }] };
+  });
+  server.registerResource("object-reference", new ResourceTemplate("max://object/{name}", {
+    list: undefined,
+    complete: {
+      name: (value) => getIndex().map((e) => e.name).filter((n) => n.startsWith(value)).slice(0, 50)
+    }
+  }), {
+    title: "Max object reference",
+    description: "Compact reference page of a Max object",
+    mimeType: "application/json"
+  }, async (uri, { name }) => {
+    const summary = reference(String(name));
+    return {
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: "application/json",
+          text: JSON.stringify(summary ?? { error: `no reference page for ${name}` })
+        }
+      ]
+    };
+  });
 }
-async function withContext(fn) {
-  const reply = await liveContext();
-  return reply.ok ? fn(reply.context, reply.note) : fail(reply.error, null);
-}
-async function mutate(type, params) {
-  const reply = await callBridge(BRIDGE_INFO, type, params);
-  if (!reply.ok)
-    return fail(reply.error, null);
-  const { ok: _ok, context, ...result } = reply;
-  return json({ ok: true, ...result, ...warningsOf(context) });
-}
-async function navigate(type, params) {
-  const reply = await callBridge(BRIDGE_INFO, type, params);
-  return reply.ok ? json(describePatch(reply.context, FULL)) : fail(reply.error, null);
-}
-async function patches(type, params) {
-  const reply = await callBridge(BRIDGE_INFO, type, params);
-  return reply.ok ? json({ patches: reply.patches }) : fail(reply.error, null);
-}
-var NOTHING_BUILT = {
-  ok: true,
-  objects: [],
-  connected: 0,
-  failed: { objects: [], connections: [] },
-  context: EMPTY_PATCH
+
+// src/server/tools/audio.ts
+import { setTimeout as sleep2 } from "node:timers/promises";
+
+// src/server/tools/tool.ts
+var READ = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
+var WRITE = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false
 };
-async function createFragment(objects, connections) {
-  const live = await liveContext();
-  const placed = layout(objects, connections, originBelow(live.ok ? live.context : EMPTY_PATCH));
-  return callBridge(BRIDGE_INFO, "create_fragment", { objects: placed, connections });
-}
-function reference(name) {
-  const xml = findRefpage(name);
-  return xml ? summarizeRefpage(xml) : null;
-}
-var BOX = _enum(["object", "message", "comment"]).optional().describe("object (default) | message (message box; text = content, commas allowed) | comment");
-var PORT = number2().int().nonnegative();
-var CORD = object({
-  from: string2().describe("Source object id"),
-  outlet: PORT,
-  to: string2().describe("Destination object id"),
-  inlet: PORT
+var DESTROY = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: true,
+  openWorldHint: false
+};
+var json = (data) => ({
+  content: [{ type: "text", text: JSON.stringify(data) }]
 });
-var GUIDE_PAGE_CHARS = 8000;
-var bare = (cannot) => `This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge / Chat, or [max_assistant.bridge http] in the patch).`;
-var NO_CONSOLE = bare("read the Max console");
-var NO_AUDIO = bare("measure audio or switch it");
+var fail = (message, data) => ({
+  content: [{ type: "text", text: data ? JSON.stringify({ error: message, ...data }) : message }],
+  isError: true
+});
+
+// src/server/tools/audio.ts
+var NO_AUDIO = bareBridge("measure audio or switch it");
 var CUT_SHORT = "The measurement was cut short: audio was switched, or another client used the meters, before it was over. Measure again.";
 var AUDIO_SWITCH = { tries: 20, everyMs: 100 };
-var READ = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
-var WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-var DESTROY = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
-var INSTRUCTIONS = `Build and inspect Max/MSP patches in the user's running Max.
-
-Selection: objects the user selected in Max are listed in get_patch_context → \`selection\`. "this / these / the selected / выделенное" refers to them; build around or modify them.
-
-Workflow
-1. get_patch_context — which patch you edit (\`patch\`) and the subpatcher you are in (\`path\`), objects, connections (by id), warnings.
-2. Unknown object → search_objects. How-to / idioms (line~ envelopes, poly~, pattr, MC…) → search_guide + read_guide.
-3. Before using inlets, modes, attributes or arguments → get_object_docs (pass \`item\` for the full text of one message/attribute, e.g. mode lists). get_object_help shows a working example. Never guess.
-4. Build with create_patch_fragment (many boxes + cords in one call; omit x/y for auto-layout below existing objects). Fix with connect/disconnect/delete.
-5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
-6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
-
-Patches: edits go to the patch window the user focused last; list_patches shows the open ones and select_patch locks edits to one.
-Subpatchers: a box with \`subpatcher: true\` ('p name') is entered with open_subpatcher and left with close_subpatcher; in between every tool works on that level. Create one with the text 'p name'; 'inlet' / 'outlet' objects inside it become its ports.
-
-Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
-Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the literal content ('1 10, 0 500'); comments box:'comment'. Hand-typed message boxes read back with empty text.
-Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live patch doesn't expose port counts, so take them from get_object_docs. Every patchcord is verified: if Max refused one, the error carries the documented \`ports\` of the two objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
-Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused: ask the user to add them by hand.`;
-function createServer() {
-  const server = new McpServer({ name: "max-msp", title: "Max/MSP", version: "3.0.0" }, { instructions: INSTRUCTIONS });
-  server.registerTool("get_patch_context", {
-    title: "Read patch",
-    description: "The live patch being edited: `patch` (window title), `path` (the subpatchers entered, empty at the top level), objects (id, maxclass, text, rect [x,y,w,h], `subpatcher: true` when open_subpatcher can enter it), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live — see get_object_docs. Call first.",
-    inputSchema: object({}),
-    annotations: READ
-  }, async () => withContext((ctx, note) => json({ ...describePatch(ctx, FULL), ...note ? { note } : {} })));
-  server.registerTool("get_object_connections", {
-    title: "Object connections",
-    description: "Inputs and outputs of one object by id.",
-    inputSchema: object({ id: string2().describe("Object id from get_patch_context") }),
-    annotations: READ
-  }, async ({ id }) => withContext((ctx) => {
-    const p = describePatch(ctx, { path: false, rect: true, warnings: false });
-    const obj = p.objects.find((o) => o.id === id);
-    if (!obj)
-      return fail(`Object "${id}" not found. Ids: ${p.objects.map((o) => o.id).join(", ")}`, null);
-    return json({
-      object: obj,
-      inputs: p.connections.filter((c) => c.to === id),
-      outputs: p.connections.filter((c) => c.from === id)
-    });
+function dbfs(amplitude) {
+  return amplitude > 0 ? Math.round(200 * Math.log10(amplitude)) / 10 : null;
+}
+function findings(dsp, channels) {
+  if (!dsp)
+    return ["Audio is off: nothing was measured. Turn it on with set_audio."];
+  const silent = channels.filter((c) => c.peak === 0);
+  if (silent.length === channels.length)
+    return ["Silent: no signal reached the audio output."];
+  return [
+    ...channels.filter((c) => c.peak >= 1).map((c) => `Clipping: channel ${c.channel} peaks at or above 1.0 (0 dBFS).`),
+    ...silent.map((c) => `Channel ${c.channel} is silent while another is not.`)
+  ];
+}
+function audioReport(result) {
+  if (!result.metering)
+    return null;
+  const channels = result.channels.map((level, i) => ({
+    channel: i + 1,
+    peak: level.peak,
+    rms: level.rms,
+    peak_dbfs: dbfs(level.peak),
+    rms_dbfs: dbfs(level.rms)
   }));
-  server.registerTool("get_console", {
-    title: "Read Max console",
-    description: "Lines Max printed to its console (the Max window): `kind` (error | message — warnings and plain posts are both `message`), `source` (the object that printed it) and `text`. Returns `next`: pass it as `after` to get only newer lines. Not captured: anything a [v8] object prints, its JavaScript errors included.",
-    inputSchema: object({
-      after: number2().int().nonnegative().default(0).describe("`next` from the previous call; 0 = everything kept"),
-      errors_only: boolean2().default(false)
-    }),
-    annotations: READ
-  }, async ({ after, errors_only }) => {
-    const reply = await callBridge(BRIDGE_INFO, "get_console", { after });
-    if (!reply.ok)
-      return fail(reply.error, null);
-    const report = consoleReport(reply, errors_only);
-    return report ? json(report) : fail(NO_CONSOLE, null);
-  });
+  return { dsp: result.dsp, seconds: result.seconds, channels, findings: findings(result.dsp, channels) };
+}
+function registerAudioTools(server) {
   server.registerTool("measure_audio", {
     title: "Measure audio output",
     description: "Meter what Max sends to channels 1 and 2 of the audio output for `seconds`: per channel `peak` and `rms` (linear, 1.0 = full scale) with `peak_dbfs` / `rms_dbfs` (null = silence), `dsp` (false: audio is off, nothing measured) and `findings` (audio off, silent, clipping, one channel silent). Level only: it says nothing about pitch or timbre. Never turns audio on — see set_audio.",
@@ -20996,30 +20784,108 @@ function createServer() {
       return fail(state.error, null);
     return state.metering ? json({ dsp: state.dsp }) : fail(NO_AUDIO, null);
   });
-  server.registerTool("list_patches", {
-    title: "Open patches",
-    description: "Patcher windows open in Max that can be edited: `title`, and `target: true` for the one edits go to. A patch opened while Max was in the background shows up once Max has been in front.",
-    inputSchema: object({}),
+}
+
+// src/server/tools/console.ts
+var NO_CONSOLE = bareBridge("read the Max console");
+function consoleReport(result, errorsOnly) {
+  if (!result.capturing)
+    return null;
+  const entries = errorsOnly ? result.entries.filter((e) => e.kind === "error") : result.entries;
+  return { entries, next: result.next };
+}
+function registerConsoleTools(server) {
+  server.registerTool("get_console", {
+    title: "Read Max console",
+    description: "Lines Max printed to its console (the Max window): `kind` (error | message — warnings and plain posts are both `message`), `source` (the object that printed it) and `text`. Returns `next`: pass it as `after` to get only newer lines. Not captured: anything a [v8] object prints, its JavaScript errors included.",
+    inputSchema: object({
+      after: number2().int().nonnegative().default(0).describe("`next` from the previous call; 0 = everything kept"),
+      errors_only: boolean2().default(false)
+    }),
     annotations: READ
-  }, async () => patches("list_patches", {}));
-  server.registerTool("select_patch", {
-    title: "Choose patch",
-    description: "Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Returns the open patches.",
-    inputSchema: object({ title: string2().nullable().describe("Exact title from list_patches, or null") }),
-    annotations: WRITE
-  }, async (p) => patches("select_patch", p));
-  server.registerTool("open_subpatcher", {
-    title: "Enter subpatcher",
-    description: "Go into a subpatcher box (`subpatcher: true`) of the current level. Every tool then reads and edits that level until close_subpatcher. Returns the level, as get_patch_context does.",
-    inputSchema: object({ id: string2().describe("Id of the subpatcher box") }),
-    annotations: WRITE
-  }, async (p) => navigate("open_subpatcher", p));
-  server.registerTool("close_subpatcher", {
-    title: "Leave subpatcher",
-    description: "Go up one level. Returns that level, as get_patch_context does.",
-    inputSchema: object({}),
-    annotations: WRITE
-  }, async () => navigate("close_subpatcher", {}));
+  }, async ({ after, errors_only }) => {
+    const reply = await callBridge(BRIDGE_INFO, "get_console", { after });
+    if (!reply.ok)
+      return fail(reply.error, null);
+    const report = consoleReport(reply, errors_only);
+    return report ? json(report) : fail(NO_CONSOLE, null);
+  });
+}
+
+// src/server/tools/docs.ts
+import { readFileSync as readFileSync4 } from "node:fs";
+
+// src/server/guide.ts
+import { existsSync as existsSync4 } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+var cached2 = null;
+function open(dbPath) {
+  if (cached2?.path === dbPath)
+    return cached2.db;
+  if (!existsSync4(dbPath))
+    return null;
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  cached2 = { path: dbPath, db };
+  return db;
+}
+function text(row, column) {
+  const value = row[column];
+  return typeof value === "string" ? value : "";
+}
+var toHit = (row) => ({
+  path: text(row, "path"),
+  title: text(row, "title"),
+  description: text(row, "description"),
+  snippet: text(row, "snippet")
+});
+function ftsTerms(query) {
+  return query.toLowerCase().replace(/[^a-z0-9~\s]/g, " ").split(/\s+/).filter((t) => t.length > 1).map((t) => t.replace(/~/g, "")).filter(Boolean);
+}
+function searchGuide(dbPath, query, limit) {
+  const db = open(dbPath);
+  if (!db)
+    return null;
+  const terms = ftsTerms(query);
+  if (terms.length === 0)
+    return [];
+  const sql = `SELECT p.path, p.title, p.description,
+		snippet(pages_fts, '«', '»', '…', 2, 20) AS snippet,
+		length(offsets(pages_fts)) AS weight
+		FROM pages_fts JOIN pages p ON p.id = pages_fts.docid
+		WHERE pages_fts MATCH ? ORDER BY weight DESC LIMIT ?`;
+  const statement = db.prepare(sql);
+  let hits = statement.all(terms.join(" "), limit).map(toHit);
+  if (hits.length < 3 && terms.length > 1) {
+    const seen = new Set(hits.map((h) => h.path));
+    const more = statement.all(terms.join(" OR "), limit).map(toHit);
+    hits = hits.concat(more.filter((h) => !seen.has(h.path))).slice(0, limit);
+  }
+  return hits;
+}
+function readGuide(dbPath, path, focus, maxChars) {
+  const db = open(dbPath);
+  if (!db)
+    return null;
+  const row = db.prepare("SELECT title, path, body FROM pages WHERE path = ?").get(path);
+  if (!row)
+    return null;
+  const page = { title: text(row, "title"), path: text(row, "path") };
+  const body = text(row, "body");
+  if (body.length <= maxChars)
+    return { ...page, text: body, truncated: false };
+  let start = 0;
+  if (focus) {
+    const lower = body.toLowerCase();
+    const at = [focus.toLowerCase(), ...ftsTerms(focus)].map((t) => lower.indexOf(t)).find((i) => i >= 0) ?? -1;
+    if (at > 0)
+      start = Math.max(0, Math.min(at - maxChars / 4, body.length - maxChars));
+  }
+  return { ...page, text: body.slice(start, start + maxChars), truncated: true };
+}
+
+// src/server/tools/docs.ts
+var GUIDE_PAGE_CHARS = 8000;
+function registerDocsTools(server) {
   server.registerTool("search_objects", {
     title: "Find objects",
     description: "Search all Max/MSP/Jitter objects by what they do ('delay line', 'lowpass filter', 'midi note in'). Returns name, category, digest, tags, related objects.",
@@ -21101,6 +20967,144 @@ function createServer() {
     const page = readGuide(USERGUIDE_DB, path, focus, GUIDE_PAGE_CHARS);
     return page ? json(page) : fail(`No User Guide page "${path}"`, null);
   });
+}
+
+// src/server/tools/editing.ts
+var NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+var PREFIX = /^(message|msg|comment)\b\s*/;
+function toAtoms(text, splitPunctuation) {
+  const spaced = splitPunctuation ? text.replace(/([,;])/g, " $1 ") : text;
+  return spaced.trim().split(/\s+/).filter(Boolean).map((t) => NUMBER.test(t) ? Number(t) : t);
+}
+function kindOf(prefix) {
+  return prefix === "comment" ? "comment" : "message";
+}
+function toBoxSpec(text, box) {
+  let content = text.trim();
+  const m = PREFIX.exec(content);
+  const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
+  if (kind === "object")
+    return { box: kind, atoms: toAtoms(content, false), text: content };
+  if (m?.[1] && kindOf(m[1]) === kind)
+    content = content.slice(m[0].length);
+  return { box: kind, atoms: toAtoms(content, true), text: content };
+}
+var RUNS_CODE = new Set([
+  "js",
+  "jsui",
+  "v8",
+  "v8ui",
+  "v8.codebox",
+  "jstrigger",
+  "node.script",
+  "node.codebox",
+  "mxj",
+  "mxj~",
+  "jit.gl.lua"
+]);
+function refusal(spec) {
+  if (spec.box !== "object")
+    return null;
+  const name = String(spec.atoms[0] ?? "").toLowerCase();
+  return RUNS_CODE.has(name) ? `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.` : null;
+}
+var COL = 150;
+var ROW = 50;
+var MARGIN = 40;
+function originBelow(ctx) {
+  if (ctx.boxes.length === 0)
+    return { x: MARGIN, y: MARGIN };
+  const x = Math.min(...ctx.boxes.map((b) => b.rect[0]));
+  const bottom = Math.max(...ctx.boxes.map((b) => b.rect[1] + b.rect[3]));
+  return { x: Math.max(x, MARGIN), y: bottom + MARGIN };
+}
+function layout(objects, edges, origin) {
+  const names = new Set(objects.map((o) => o.name));
+  const local = edges.filter((e) => names.has(e.from) && names.has(e.to) && e.from !== e.to);
+  const depth = new Map(objects.map((o) => [o.name, 0]));
+  for (let pass = 0;pass < objects.length; pass++) {
+    let changed = false;
+    for (const e of local) {
+      const d = (depth.get(e.from) ?? 0) + 1;
+      if (d > (depth.get(e.to) ?? 0) && d < objects.length) {
+        depth.set(e.to, d);
+        changed = true;
+      }
+    }
+    if (!changed)
+      break;
+  }
+  const colInRow = new Map;
+  return objects.map((o) => {
+    const d = depth.get(o.name) ?? 0;
+    const col = colInRow.get(d) ?? 0;
+    colInRow.set(d, col + 1);
+    return {
+      ...o,
+      x: o.x ?? origin.x + col * COL,
+      y: o.y ?? origin.y + d * ROW
+    };
+  });
+}
+var NOTE = "Ports as documented for the object's defaults. Objects whose ports depend on their arguments (pack, route, trigger…) may have more or fewer.";
+function portHints(cords, ctx, reference) {
+  const classOf = new Map(ctx.boxes.map((b) => [b.id, className(b)]));
+  const outlets = {};
+  const inlets = {};
+  for (const cord of cords) {
+    const from = classOf.get(cord.from) ?? null;
+    const to = classOf.get(cord.to) ?? null;
+    if (from === null || to === null)
+      continue;
+    const source = reference(from);
+    const destination = reference(to);
+    if (source)
+      outlets[from] = source.outlets;
+    if (destination)
+      inlets[to] = destination.inlets;
+  }
+  const found = Object.keys(outlets).length + Object.keys(inlets).length;
+  return found ? { outlets, inlets, note: NOTE } : null;
+}
+function fragmentReport(result, refused, reference) {
+  const created = new Map(result.objects.map((o) => [o.name, o.id]));
+  const idOf = (ref) => created.get(ref) ?? ref;
+  const cords = result.failed.connections.map((c) => ({ ...c, from: idOf(c.from), to: idOf(c.to) }));
+  return {
+    objects: result.objects,
+    connected: result.connected,
+    failed: { objects: [...refused, ...result.failed.objects], connections: result.failed.connections },
+    ports: portHints(cords, result.context, reference)
+  };
+}
+async function mutate(type, params) {
+  const reply = await callBridge(BRIDGE_INFO, type, params);
+  if (!reply.ok)
+    return fail(reply.error, null);
+  const { ok: _ok, context, ...result } = reply;
+  return json({ ok: true, ...result, ...warningsOf(context) });
+}
+var NOTHING_BUILT = {
+  ok: true,
+  objects: [],
+  connected: 0,
+  failed: { objects: [], connections: [] },
+  context: EMPTY_PATCH
+};
+async function createFragment(objects, connections) {
+  const live = await callBridge(BRIDGE_INFO, "get_context", {});
+  const placed = layout(objects, connections, originBelow(live.ok ? live.context : EMPTY_PATCH));
+  return callBridge(BRIDGE_INFO, "create_fragment", { objects: placed, connections });
+}
+var BOX = _enum(["object", "message", "comment"]).optional().describe("object (default) | message (message box; text = content, commas allowed) | comment");
+var PORT = number2().int().nonnegative();
+var CORD = object({
+  from: string2().describe("Source object id"),
+  outlet: PORT,
+  to: string2().describe("Destination object id"),
+  inlet: PORT
+});
+function registerEditingTools(server) {
   server.registerTool("create_patch_fragment", {
     title: "Build patch fragment",
     description: "Create several boxes and patchcords in ONE call. Each box has a local `name` (becomes its id, usable in `connections`); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
@@ -21159,7 +21163,7 @@ function createServer() {
     const reply = await callBridge(BRIDGE_INFO, "connect_objects", cord);
     if (reply.ok)
       return json({ ok: true, ...warningsOf(reply.context) });
-    const live = await liveContext();
+    const live = await callBridge(BRIDGE_INFO, "get_context", {});
     const ports = live.ok ? portHints([cord], live.context, reference) : null;
     return fail(reply.error, ports ? { ports } : null);
   });
@@ -21175,48 +21179,85 @@ function createServer() {
     inputSchema: object({ id: string2() }),
     annotations: DESTROY
   }, async (p) => mutate("delete_object", p));
-  server.registerResource("current-patch", "max://patch/current", {
-    title: "Current Max patch",
-    description: "Live snapshot of the patch the assistant edits",
-    mimeType: "application/json"
-  }, async (uri) => {
-    const live = await liveContext();
-    const text = JSON.stringify(live.ok ? describePatch(live.context, FULL) : { error: live.error });
-    return { contents: [{ uri: uri.href, mimeType: "application/json", text }] };
-  });
-  server.registerResource("object-reference", new ResourceTemplate("max://object/{name}", {
-    list: undefined,
-    complete: {
-      name: (value) => getIndex().map((e) => e.name).filter((n) => n.startsWith(value)).slice(0, 50)
-    }
-  }), {
-    title: "Max object reference",
-    description: "Compact reference page of a Max object",
-    mimeType: "application/json"
-  }, async (uri, { name }) => {
-    const summary = reference(String(name));
-    return {
-      contents: [
-        {
-          uri: uri.href,
-          mimeType: "application/json",
-          text: JSON.stringify(summary ?? { error: `no reference page for ${name}` })
-        }
-      ]
-    };
-  });
-  const userPrompt = (text) => ({
-    messages: [{ role: "user", content: { type: "text", text } }]
-  });
-  server.registerPrompt("build_patch", {
-    title: "Build a patch",
-    description: "Build something in the current Max patch",
-    argsSchema: object({ description: string2().describe("What to build, e.g. 'a 3-band EQ on adc~'") })
-  }, ({ description }) => userPrompt(`In my current Max patch, build: ${description}
+}
 
-Read the patch first, look up every object you're unsure about (search_objects / get_object_docs / search_guide), build it with create_patch_fragment, fix all warnings, then tell me how to test it.`));
-  server.registerPrompt("explain_patch", { title: "Explain this patch", description: "Explain what the current Max patch does" }, () => userPrompt("Explain what my current Max patch does: signal/message flow from inputs to outputs, the role of each part, and anything that looks unfinished. Use get_patch_context and get_object_docs where needed."));
-  server.registerPrompt("debug_patch", { title: "Find problems", description: "Find and fix problems in the current Max patch" }, () => userPrompt("Find problems in my current Max patch: warnings, invalid objects, unconnected inlets that need input, wrong inlet usage, gain staging (e.g. a *~ multiplied by 0), missing ezdac~/dac~. List them, then fix the clear ones and ask before anything ambiguous."));
+// src/server/tools/navigation.ts
+async function navigate(type, params) {
+  const reply = await callBridge(BRIDGE_INFO, type, params);
+  return reply.ok ? json(describePatch(reply.context, FULL)) : fail(reply.error, null);
+}
+async function patches(type, params) {
+  const reply = await callBridge(BRIDGE_INFO, type, params);
+  return reply.ok ? json({ patches: reply.patches }) : fail(reply.error, null);
+}
+function registerNavigationTools(server) {
+  server.registerTool("list_patches", {
+    title: "Open patches",
+    description: "Patcher windows open in Max that can be edited: `title`, and `target: true` for the one edits go to. A patch opened while Max was in the background shows up once Max has been in front.",
+    inputSchema: object({}),
+    annotations: READ
+  }, async () => patches("list_patches", {}));
+  server.registerTool("select_patch", {
+    title: "Choose patch",
+    description: "Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Returns the open patches.",
+    inputSchema: object({ title: string2().nullable().describe("Exact title from list_patches, or null") }),
+    annotations: WRITE
+  }, async (p) => patches("select_patch", p));
+  server.registerTool("open_subpatcher", {
+    title: "Enter subpatcher",
+    description: "Go into a subpatcher box (`subpatcher: true`) of the current level. Every tool then reads and edits that level until close_subpatcher. Returns the level, as get_patch_context does.",
+    inputSchema: object({ id: string2().describe("Id of the subpatcher box") }),
+    annotations: WRITE
+  }, async (p) => navigate("open_subpatcher", p));
+  server.registerTool("close_subpatcher", {
+    title: "Leave subpatcher",
+    description: "Go up one level. Returns that level, as get_patch_context does.",
+    inputSchema: object({}),
+    annotations: WRITE
+  }, async () => navigate("close_subpatcher", {}));
+}
+
+// src/server/tools/reading.ts
+async function withContext(fn) {
+  const reply = await callBridge(BRIDGE_INFO, "get_context", {});
+  return reply.ok ? fn(reply.context, reply.note) : fail(reply.error, null);
+}
+function registerReadingTools(server) {
+  server.registerTool("get_patch_context", {
+    title: "Read patch",
+    description: "The live patch being edited: `patch` (window title), `path` (the subpatchers entered, empty at the top level), objects (id, maxclass, text, rect [x,y,w,h], `subpatcher: true` when open_subpatcher can enter it), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live — see get_object_docs. Call first.",
+    inputSchema: object({}),
+    annotations: READ
+  }, async () => withContext((ctx, note) => json({ ...describePatch(ctx, FULL), ...note ? { note } : {} })));
+  server.registerTool("get_object_connections", {
+    title: "Object connections",
+    description: "Inputs and outputs of one object by id.",
+    inputSchema: object({ id: string2().describe("Object id from get_patch_context") }),
+    annotations: READ
+  }, async ({ id }) => withContext((ctx) => {
+    const p = describePatch(ctx, { path: false, rect: true, warnings: false });
+    const obj = p.objects.find((o) => o.id === id);
+    if (!obj)
+      return fail(`Object "${id}" not found. Ids: ${p.objects.map((o) => o.id).join(", ")}`, null);
+    return json({
+      object: obj,
+      inputs: p.connections.filter((c) => c.to === id),
+      outputs: p.connections.filter((c) => c.from === id)
+    });
+  }));
+}
+
+// src/server/mcp-server.ts
+function createServer() {
+  const server = new McpServer({ name: "max-msp", title: "Max/MSP", version: "3.0.0" }, { instructions: INSTRUCTIONS });
+  registerReadingTools(server);
+  registerConsoleTools(server);
+  registerAudioTools(server);
+  registerNavigationTools(server);
+  registerDocsTools(server);
+  registerEditingTools(server);
+  registerResources(server);
+  registerPrompts(server);
   return server;
 }
 serveStdio(createServer);

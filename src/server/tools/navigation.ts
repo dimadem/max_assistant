@@ -1,0 +1,78 @@
+/**
+ * Tools that choose where edits go: which open patch, and which subpatcher
+ * level inside it.
+ */
+
+import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import type { BridgeCommands } from "../../shared/bridge-contract.ts";
+import { BRIDGE_INFO, callBridge } from "../bridge-client.ts";
+import { describePatch, FULL } from "../patch-view.ts";
+import { fail, json, READ, WRITE } from "./tool.ts";
+
+// open_subpatcher / close_subpatcher → the level arrived at, as get_patch_context shows it.
+async function navigate<K extends "open_subpatcher" | "close_subpatcher">(
+	type: K,
+	params: BridgeCommands[K]["params"],
+): Promise<CallToolResult> {
+	const reply = await callBridge(BRIDGE_INFO, type, params);
+	return reply.ok ? json(describePatch(reply.context, FULL)) : fail(reply.error, null);
+}
+
+// list_patches / select_patch → the open patches, the target marked.
+async function patches<K extends "list_patches" | "select_patch">(
+	type: K,
+	params: BridgeCommands[K]["params"],
+): Promise<CallToolResult> {
+	const reply = await callBridge(BRIDGE_INFO, type, params);
+	return reply.ok ? json({ patches: reply.patches }) : fail(reply.error, null);
+}
+
+export function registerNavigationTools(server: McpServer): void {
+	server.registerTool(
+		"list_patches",
+		{
+			title: "Open patches",
+			description:
+				"Patcher windows open in Max that can be edited: `title`, and `target: true` for the one edits go to. A patch opened while Max was in the background shows up once Max has been in front.",
+			inputSchema: z.object({}),
+			annotations: READ,
+		},
+		async () => patches("list_patches", {}),
+	);
+
+	server.registerTool(
+		"select_patch",
+		{
+			title: "Choose patch",
+			description:
+				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Returns the open patches.",
+			inputSchema: z.object({ title: z.string().nullable().describe("Exact title from list_patches, or null") }),
+			annotations: WRITE,
+		},
+		async (p) => patches("select_patch", p),
+	);
+
+	server.registerTool(
+		"open_subpatcher",
+		{
+			title: "Enter subpatcher",
+			description:
+				"Go into a subpatcher box (`subpatcher: true`) of the current level. Every tool then reads and edits that level until close_subpatcher. Returns the level, as get_patch_context does.",
+			inputSchema: z.object({ id: z.string().describe("Id of the subpatcher box") }),
+			annotations: WRITE,
+		},
+		async (p) => navigate("open_subpatcher", p),
+	);
+
+	server.registerTool(
+		"close_subpatcher",
+		{
+			title: "Leave subpatcher",
+			description: "Go up one level. Returns that level, as get_patch_context does.",
+			inputSchema: z.object({}),
+			annotations: WRITE,
+		},
+		async () => navigate("close_subpatcher", {}),
+	);
+}

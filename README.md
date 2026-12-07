@@ -406,19 +406,24 @@ src/                    by where the code runs
     patch.ts            PatchContext (boxes, connections by id), .maxpat → PatchContext
     package-root.ts     the package folder: nearest ancestor with package-info.json
   server/               the MCP server (Node/Bun, stdio)
-    mcp-server.ts       entry: MCP tools + instructions
+    mcp-server.ts       entry: creates the server, registers the groups below
+    instructions.ts     the server `instructions`: rules for using the tools
+    resources.ts        max://patch/current, max://object/{name}
+    prompts.ts          build_patch, explain_patch, debug_patch
     bridge-client.ts    calls the bridge (.bridge.json)
+    patch-view.ts       the patch as the model sees it; warnings: feedback loops, jbogus objects
     max-docs.ts         Max.app doc paths: refpages, help patches, User Guide db
     object-index.ts     search index over *.maxref.xml
     guide.ts            User Guide search/read (node:sqlite, FTS4)
-    layout.ts           auto-layout for create_patch_fragment
-    patch-checks.ts     warnings: signal feedback loops, jbogus objects
-    box-spec.ts         text → box spec with tokenised atoms (object / message / comment)
-    safety.ts           objects the assistant refuses to create (they run code)
-    port-hints.ts       documented ports of the two objects of a refused patchcord
-    fragment.ts         create_patch_fragment answer: built, failed, port hints
-    console.ts          get_console: bridge console log → tool answer
-    audio.ts            measure_audio: meter readings → dBFS and findings
+    tools/              the tools, one module per group
+      tool.ts           annotation hints, results (`json`, `fail`)
+      reading.ts        get_patch_context, get_object_connections
+      navigation.ts     list_patches, select_patch, open / close_subpatcher
+      docs.ts           search_objects, get_object_docs / _help, search_guide, read_guide
+      editing.ts        create / connect / disconnect / delete: box specs, refused objects
+                        (they run code), auto-layout, fragment answer, port hints
+      console.ts        get_console: bridge console log → tool answer
+      audio.ts          measure_audio (meter readings → dBFS, findings), set_audio
   bridge/               the script in Max's [v8] (own tsconfig.json: no DOM, no Node)
     bridge.ts           entry: [v8] setup, message handlers (`command`, `pin`, `reset`, …)
     max.d.ts            Max's JavaScript API, as far as the bridge uses it
@@ -562,7 +567,7 @@ report; `[average~]` in `rms` mode is set to a window of `seconds × sampling
 rate` samples and read through `[snapshot~]`. The bridge cannot answer later,
 so the MCP server sends the bridge command twice, `seconds` apart: the first
 starts the reading, the second returns it. dBFS values (`20·log10`, `null`
-for silence) and the findings are computed in `src/server/audio.ts`. With audio off
+for silence) and the findings are computed in `src/server/tools/audio.ts`. With audio off
 the answer comes at once: `dsp: false`, zeros.
 
 `set_audio` sends `; dsp start` / `; dsp stop` — Max's global audio switch —
@@ -591,7 +596,7 @@ Limits:
 
 The model acts on text it did not write (a patch, the console, a guide page),
 so the MCP server refuses to create object boxes that run arbitrary code
-inside Max (`src/server/safety.ts`): `js`, `jsui`, `v8`, `v8ui`, `v8.codebox`,
+inside Max (`src/server/tools/editing.ts`): `js`, `jsui`, `v8`, `v8ui`, `v8.codebox`,
 `jstrigger` (JavaScript), `node.script`, `node.codebox` (a Node.js process),
 `mxj`, `mxj~` (Java) and `jit.gl.lua` (Lua). `create_object` fails;
 `create_patch_fragment` fails that box only. The error asks the user to add

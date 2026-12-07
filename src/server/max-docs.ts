@@ -6,7 +6,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { buildIndex, type ObjectEntry } from "./object-index.ts";
+import { buildIndex, type ObjectEntry, type RefSummary, summarizeRefpage } from "./object-index.ts";
 
 const C74 = "/Applications/Max.app/Contents/Resources/C74";
 export const MAX_REFPAGES = `${C74}/docs/refpages`;
@@ -54,6 +54,11 @@ export function findRefpage(name: string): string | null {
 		if (existsSync(p)) return readFileSync(p, "utf-8");
 	}
 	return null;
+}
+
+export function reference(name: string): RefSummary | null {
+	const xml = findRefpage(name);
+	return xml ? summarizeRefpage(xml) : null;
 }
 
 let objectIndex: ObjectEntry[] | null = null;

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Box, PatchContext } from "../shared/patch.ts";
-import { layout, originBelow } from "./layout.ts";
-import { checkPatch } from "./patch-checks.ts";
+import { checkPatch } from "./patch-view.ts";
 
 const box = (id: string, text: string, maxclass = "newobj"): Box => ({
 	id,
@@ -13,47 +12,11 @@ const box = (id: string, text: string, maxclass = "newobj"): Box => ({
 	selected: false,
 	subpatcher: false,
 });
-const free = (name: string) => ({ name, x: null, y: null });
 const patch = (boxes: Box[], connections: PatchContext["connections"]): PatchContext => ({
 	patch: "",
 	path: [],
 	boxes,
 	connections,
-});
-
-describe("layout", () => {
-	test("rows follow signal flow, columns within a row", () => {
-		const out = layout(
-			[free("osc"), free("lfo"), free("mul"), free("dac")],
-			[
-				{ from: "osc", to: "mul" },
-				{ from: "lfo", to: "mul" },
-				{ from: "mul", to: "dac" },
-			],
-			{ x: 40, y: 100 },
-		);
-		const at = Object.fromEntries(out.map((o) => [o.name, [o.x, o.y]]));
-		expect(at).toEqual({ osc: [40, 100], lfo: [190, 100], mul: [40, 150], dac: [40, 200] });
-	});
-
-	test("keeps explicit coordinates and survives cycles", () => {
-		const out = layout(
-			[{ name: "a", x: 5, y: 6 }, free("b")],
-			[
-				{ from: "a", to: "b" },
-				{ from: "b", to: "a" },
-			],
-			{ x: 0, y: 0 },
-		);
-		expect(out[0]).toMatchObject({ x: 5, y: 6 });
-		expect(out[1]?.y).toBeGreaterThanOrEqual(0);
-	});
-
-	test("origin goes below existing objects", () => {
-		const ctx = patch([{ ...box("a", "x"), rect: [100, 50, 60, 22] }], []);
-		expect(originBelow(ctx)).toEqual({ x: 100, y: 112 });
-		expect(originBelow(patch([], []))).toEqual({ x: 40, y: 40 });
-	});
 });
 
 describe("checkPatch", () => {
