@@ -3,7 +3,7 @@
  * Max only reports in its console (which the agent can't read).
  */
 
-import { type Box, className, type PatchContext } from "./patch.ts";
+import { type Box, className, type PatchContext } from "../shared/patch.ts";
 
 const isSignal = (b: Box) => className(b).endsWith("~");
 // Feedback through a delay line is legitimate (tapin~ → tapout~ → … → tapin~).

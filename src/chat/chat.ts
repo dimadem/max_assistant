@@ -4,13 +4,14 @@ import { unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Max from "max-api";
+import { packageRoot } from "../shared/package-root.ts";
 import { createBridgeServer } from "./bridge-server.ts";
 import { lineParser, type StreamEvent, statusFor } from "./claude-stream.ts";
 import { encodeText, UI_IN, type UIInSelector } from "./ui-protocol.ts";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
-// In dev: scriptDir = .../src — go up. After build: scriptDir = .../code — go up.
-const PROJECT_ROOT = join(scriptDir, "..");
+// Built: scriptDir = <root>/code. Run from source: <root>/src/chat.
+const PROJECT_ROOT = packageRoot(scriptDir);
 const BRIDGE_INFO = join(PROJECT_ROOT, ".bridge.json");
 const MCP_CONFIG = join(PROJECT_ROOT, ".mcp.json");
 const UI_URL = `file://${join(PROJECT_ROOT, "ui", "index.html")}`;

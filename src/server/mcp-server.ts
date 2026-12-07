@@ -15,6 +15,9 @@ import { fileURLToPath } from "node:url";
 import { type CallToolResult, McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
+import type { BoxSpec, BridgeCommands, BridgeMutation, BridgeReply } from "../shared/bridge-contract.ts";
+import { packageRoot } from "../shared/package-root.ts";
+import { type Connection, convertMaxpat, EMPTY_PATCH, type PatchContext, type RawMaxpat } from "../shared/patch.ts";
 import { audioReport } from "./audio.ts";
 import { toBoxSpec } from "./box-spec.ts";
 import { callBridge } from "./bridge-client.ts";
@@ -24,13 +27,12 @@ import { readGuide, searchGuide } from "./guide.ts";
 import { layout, originBelow } from "./layout.ts";
 import { findHelpPatch, findRefpage, getIndex, MAX_REFPAGES, USERGUIDE_DB } from "./max-docs.ts";
 import { type RefSummary, refpageItem, searchIndex, summarizeRefpage } from "./object-index.ts";
-import { type Connection, convertMaxpat, EMPTY_PATCH, type PatchContext, type RawMaxpat } from "./patch.ts";
 import { checkPatch } from "./patch-checks.ts";
 import { portHints } from "./port-hints.ts";
 import { refusal } from "./safety.ts";
-import type { BoxSpec, BridgeCommands, BridgeMutation, BridgeReply } from "./types/bridge.ts";
 
-const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Built: <root>/code/mcp-server.js. Run from source: <root>/src/server/mcp-server.ts.
+const PROJECT_ROOT = packageRoot(dirname(fileURLToPath(import.meta.url)));
 // Overridable for tests so they never touch the live bridge file.
 const BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join(PROJECT_ROOT, ".bridge.json");
 

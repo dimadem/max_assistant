@@ -7,9 +7,9 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createBridgeServer } from "./bridge-server.ts";
+import { createBridgeServer } from "../chat/bridge-server.ts";
+import type { Box, PatchContext } from "../shared/patch.ts";
 import { MAX_REFPAGES } from "./max-docs.ts";
-import type { Box, PatchContext } from "./patch.ts";
 
 const REFUSED_CORD = "Max refused the cord";
 const box = (id: string, text: string): Box => ({

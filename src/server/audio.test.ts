@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import type { AudioLevel } from "../shared/bridge-contract.ts";
 import { audioReport, dbfs } from "./audio.ts";
-import type { AudioLevel } from "./types/bridge.ts";
 
 const SILENT: AudioLevel = { peak: 0, rms: 0 };
 const TONE: AudioLevel = { peak: 0.1, rms: 0.0707 };

@@ -1,12 +1,27 @@
-// src/chat.ts
+// src/chat/chat.ts
 import { spawn } from "node:child_process";
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname as dirname2, join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
 import Max from "max-api";
 
-// src/bridge-server.ts
+// src/shared/package-root.ts
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+function packageRoot(from) {
+  let dir = dirname(from);
+  while (true) {
+    if (existsSync(join(dir, "package-info.json")))
+      return dir;
+    const parent = dirname(dir);
+    if (parent === dir)
+      return dirname(from);
+    dir = parent;
+  }
+}
+
+// src/chat/bridge-server.ts
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 var isRecord = (v) => typeof v === "object" && v !== null;
@@ -92,7 +107,7 @@ function createBridgeServer(sendToMax, timeoutMs) {
   return { handleResult, dispatch, listen, close: () => server.close() };
 }
 
-// src/claude-stream.ts
+// src/chat/claude-stream.ts
 var isRecord2 = (v) => typeof v === "object" && v !== null;
 var stringOrNull = (v) => typeof v === "string" ? v : null;
 function parseBlock(raw) {
@@ -150,7 +165,7 @@ function statusFor(ev) {
   return ev.content.some((block) => block.type === "text") ? "claude · writing…" : null;
 }
 
-// src/ui-protocol.ts
+// src/chat/ui-protocol.ts
 var UI_IN = {
   appendAssistant: "appendAssistant",
   appendError: "appendError",
@@ -161,12 +176,12 @@ var UI_IN = {
 };
 var encodeText = (text) => JSON.stringify({ text });
 
-// src/chat.ts
-var scriptDir = dirname(fileURLToPath(import.meta.url));
-var PROJECT_ROOT = join(scriptDir, "..");
-var BRIDGE_INFO = join(PROJECT_ROOT, ".bridge.json");
-var MCP_CONFIG = join(PROJECT_ROOT, ".mcp.json");
-var UI_URL = `file://${join(PROJECT_ROOT, "ui", "index.html")}`;
+// src/chat/chat.ts
+var scriptDir = dirname2(fileURLToPath(import.meta.url));
+var PROJECT_ROOT = packageRoot(scriptDir);
+var BRIDGE_INFO = join2(PROJECT_ROOT, ".bridge.json");
+var MCP_CONFIG = join2(PROJECT_ROOT, ".mcp.json");
+var UI_URL = `file://${join2(PROJECT_ROOT, "ui", "index.html")}`;
 var running = false;
 var CLAUDE_TIMEOUT_MS = 120000;
 var BRIDGE_FIRST_PORT = 7474;

@@ -4,7 +4,7 @@
  * left-to-right within a row, below whatever is already in the patch.
  */
 
-import type { PatchContext } from "./patch.ts";
+import type { PatchContext } from "../shared/patch.ts";
 
 interface Placeable {
 	name: string;

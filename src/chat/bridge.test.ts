@@ -2,9 +2,9 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { callBridge } from "./bridge-client.ts";
+import { callBridge } from "../server/bridge-client.ts";
+import type { BridgeReply } from "../shared/bridge-contract.ts";
 import { createBridgeServer } from "./bridge-server.ts";
-import type { BridgeReply } from "./types/bridge.ts";
 
 const errorOf = (r: BridgeReply<"get_context">): string | null => (r.ok ? null : r.error);
 

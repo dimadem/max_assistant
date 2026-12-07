@@ -10,7 +10,7 @@
 
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import type { BridgeInfo } from "./types/bridge.ts";
+import type { BridgeInfo } from "../shared/bridge-contract.ts";
 
 type Result = Record<string, unknown> & { ok: boolean };
 

@@ -6,7 +6,7 @@
  * Every field is always present on the wire — absent values are `null`.
  */
 
-import type { Connection, PatchContext } from "../patch.ts";
+import type { Connection, PatchContext } from "./patch.ts";
 
 export interface BridgeInfo {
 	port: number;

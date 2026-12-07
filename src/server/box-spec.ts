@@ -7,7 +7,7 @@
  * "msg " / "comment " is that box type (a redundant prefix is dropped too).
  */
 
-import type { Atom, BoxKind, BoxSpec } from "./types/bridge.ts";
+import type { Atom, BoxKind, BoxSpec } from "../shared/bridge-contract.ts";
 
 const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 const PREFIX = /^(message|msg|comment)\b\s*/;

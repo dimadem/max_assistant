@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import type { Box, PatchContext } from "../shared/patch.ts";
 import type { RefSummary } from "./object-index.ts";
-import type { Box, PatchContext } from "./patch.ts";
 import { portHints } from "./port-hints.ts";
 
 const box = (id: string, maxclass: string, text: string): Box => ({

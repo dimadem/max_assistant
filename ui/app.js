@@ -1,5 +1,5 @@
 (() => {
-  // src/ui-protocol.ts
+  // src/chat/ui-protocol.ts
   var UI_OUT = {
     prompt: "prompt",
     clear: "clear"
@@ -23,7 +23,7 @@
     return joined;
   }
 
-  // src/ui/app.ts
+  // src/chat/ui/app.ts
   var max = window.max ?? null;
   var ROLES = {
     user: "user>",

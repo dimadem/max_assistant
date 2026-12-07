@@ -4,9 +4,9 @@
  * the refused patchcords.
  */
 
+import type { BridgeCommands, FailedObject, FragmentFailures } from "../shared/bridge-contract.ts";
 import type { RefSummary } from "./object-index.ts";
 import { type PortHints, portHints } from "./port-hints.ts";
-import type { BridgeCommands, FailedObject, FragmentFailures } from "./types/bridge.ts";
 
 interface FragmentReport {
 	objects: { name: string; id: string }[];

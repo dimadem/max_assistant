@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
+import type { BridgeCommands } from "../shared/bridge-contract.ts";
+import type { Box } from "../shared/patch.ts";
 import { fragmentReport } from "./fragment.ts";
-import type { Box } from "./patch.ts";
-import type { BridgeCommands } from "./types/bridge.ts";
 
 const box = (id: string, text: string): Box => ({
 	id,

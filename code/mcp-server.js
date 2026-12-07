@@ -1,6 +1,6 @@
-// src/mcp-server.ts
+// src/server/mcp-server.ts
 import { readFileSync as readFileSync4 } from "node:fs";
-import { dirname, join as join3 } from "node:path";
+import { dirname as dirname2, join as join4 } from "node:path";
 import { setTimeout as sleep2 } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -20262,82 +20262,22 @@ function serveStdio(factory, options = {}) {
 function toError(value) {
   return value instanceof Error ? value : new Error(String(value));
 }
-// src/audio.ts
-function dbfs(amplitude) {
-  return amplitude > 0 ? Math.round(200 * Math.log10(amplitude)) / 10 : null;
-}
-function findings(dsp, channels) {
-  if (!dsp)
-    return ["Audio is off: nothing was measured. Turn it on with set_audio."];
-  const silent = channels.filter((c) => c.peak === 0);
-  if (silent.length === channels.length)
-    return ["Silent: no signal reached the audio output."];
-  return [
-    ...channels.filter((c) => c.peak >= 1).map((c) => `Clipping: channel ${c.channel} peaks at or above 1.0 (0 dBFS).`),
-    ...silent.map((c) => `Channel ${c.channel} is silent while another is not.`)
-  ];
-}
-function audioReport(result) {
-  if (!result.metering)
-    return null;
-  const channels = result.channels.map((level, i) => ({
-    channel: i + 1,
-    peak: level.peak,
-    rms: level.rms,
-    peak_dbfs: dbfs(level.peak),
-    rms_dbfs: dbfs(level.rms)
-  }));
-  return { dsp: result.dsp, seconds: result.seconds, channels, findings: findings(result.dsp, channels) };
-}
-
-// src/box-spec.ts
-var NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
-var PREFIX = /^(message|msg|comment)\b\s*/;
-function toAtoms(text, splitPunctuation) {
-  const spaced = splitPunctuation ? text.replace(/([,;])/g, " $1 ") : text;
-  return spaced.trim().split(/\s+/).filter(Boolean).map((t) => NUMBER.test(t) ? Number(t) : t);
-}
-function kindOf(prefix) {
-  return prefix === "comment" ? "comment" : "message";
-}
-function toBoxSpec(text, box) {
-  let content = text.trim();
-  const m = PREFIX.exec(content);
-  const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
-  if (kind === "object")
-    return { box: kind, atoms: toAtoms(content, false), text: content };
-  if (m?.[1] && kindOf(m[1]) === kind)
-    content = content.slice(m[0].length);
-  return { box: kind, atoms: toAtoms(content, true), text: content };
-}
-
-// src/bridge-client.ts
-import { readFileSync } from "node:fs";
-var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge (or Max Assistant Chat).";
-async function callBridge(infoPath, type, params) {
-  try {
-    const info = JSON.parse(readFileSync(infoPath, "utf-8"));
-    const res = await fetch(`http://127.0.0.1:${info.port}/command`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-bridge-token": info.token },
-      body: JSON.stringify({ type, ...params })
-    });
-    const reply = await res.json();
-    return reply;
-  } catch {
-    return { ok: false, error: NOT_RUNNING };
+// src/shared/package-root.ts
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+function packageRoot(from) {
+  let dir = dirname(from);
+  while (true) {
+    if (existsSync(join(dir, "package-info.json")))
+      return dir;
+    const parent = dirname(dir);
+    if (parent === dir)
+      return dirname(from);
+    dir = parent;
   }
 }
 
-// src/console.ts
-function consoleReport(result, errorsOnly) {
-  if (!result.capturing)
-    return null;
-  const entries = errorsOnly ? result.entries.filter((e) => e.kind === "error") : result.entries;
-  return { entries, next: result.next };
-}
-
-// src/patch.ts
+// src/shared/patch.ts
 function className(b) {
   if (b.maxclass === "newobj" || b.maxclass === "jbogus") {
     return b.text.trim().split(/\s+/)[0] || b.maxclass;
@@ -20368,7 +20308,82 @@ function convertMaxpat(raw) {
   };
 }
 
-// src/port-hints.ts
+// src/server/audio.ts
+function dbfs(amplitude) {
+  return amplitude > 0 ? Math.round(200 * Math.log10(amplitude)) / 10 : null;
+}
+function findings(dsp, channels) {
+  if (!dsp)
+    return ["Audio is off: nothing was measured. Turn it on with set_audio."];
+  const silent = channels.filter((c) => c.peak === 0);
+  if (silent.length === channels.length)
+    return ["Silent: no signal reached the audio output."];
+  return [
+    ...channels.filter((c) => c.peak >= 1).map((c) => `Clipping: channel ${c.channel} peaks at or above 1.0 (0 dBFS).`),
+    ...silent.map((c) => `Channel ${c.channel} is silent while another is not.`)
+  ];
+}
+function audioReport(result) {
+  if (!result.metering)
+    return null;
+  const channels = result.channels.map((level, i) => ({
+    channel: i + 1,
+    peak: level.peak,
+    rms: level.rms,
+    peak_dbfs: dbfs(level.peak),
+    rms_dbfs: dbfs(level.rms)
+  }));
+  return { dsp: result.dsp, seconds: result.seconds, channels, findings: findings(result.dsp, channels) };
+}
+
+// src/server/box-spec.ts
+var NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+var PREFIX = /^(message|msg|comment)\b\s*/;
+function toAtoms(text, splitPunctuation) {
+  const spaced = splitPunctuation ? text.replace(/([,;])/g, " $1 ") : text;
+  return spaced.trim().split(/\s+/).filter(Boolean).map((t) => NUMBER.test(t) ? Number(t) : t);
+}
+function kindOf(prefix) {
+  return prefix === "comment" ? "comment" : "message";
+}
+function toBoxSpec(text, box) {
+  let content = text.trim();
+  const m = PREFIX.exec(content);
+  const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
+  if (kind === "object")
+    return { box: kind, atoms: toAtoms(content, false), text: content };
+  if (m?.[1] && kindOf(m[1]) === kind)
+    content = content.slice(m[0].length);
+  return { box: kind, atoms: toAtoms(content, true), text: content };
+}
+
+// src/server/bridge-client.ts
+import { readFileSync } from "node:fs";
+var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge (or Max Assistant Chat).";
+async function callBridge(infoPath, type, params) {
+  try {
+    const info = JSON.parse(readFileSync(infoPath, "utf-8"));
+    const res = await fetch(`http://127.0.0.1:${info.port}/command`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-bridge-token": info.token },
+      body: JSON.stringify({ type, ...params })
+    });
+    const reply = await res.json();
+    return reply;
+  } catch {
+    return { ok: false, error: NOT_RUNNING };
+  }
+}
+
+// src/server/console.ts
+function consoleReport(result, errorsOnly) {
+  if (!result.capturing)
+    return null;
+  const entries = errorsOnly ? result.entries.filter((e) => e.kind === "error") : result.entries;
+  return { entries, next: result.next };
+}
+
+// src/server/port-hints.ts
 var NOTE = "Ports as documented for the object's defaults. Objects whose ports depend on their arguments (pack, route, trigger…) may have more or fewer.";
 function portHints(cords, ctx, reference) {
   const classOf = new Map(ctx.boxes.map((b) => [b.id, className(b)]));
@@ -20390,7 +20405,7 @@ function portHints(cords, ctx, reference) {
   return found ? { outlets, inlets, note: NOTE } : null;
 }
 
-// src/fragment.ts
+// src/server/fragment.ts
 function fragmentReport(result, refused, reference) {
   const created = new Map(result.objects.map((o) => [o.name, o.id]));
   const idOf = (ref) => created.get(ref) ?? ref;
@@ -20403,14 +20418,14 @@ function fragmentReport(result, refused, reference) {
   };
 }
 
-// src/guide.ts
-import { existsSync } from "node:fs";
+// src/server/guide.ts
+import { existsSync as existsSync2 } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 var cached2 = null;
 function open(dbPath) {
   if (cached2?.path === dbPath)
     return cached2.db;
-  if (!existsSync(dbPath))
+  if (!existsSync2(dbPath))
     return null;
   const db = new DatabaseSync(dbPath, { readOnly: true });
   cached2 = { path: dbPath, db };
@@ -20471,7 +20486,7 @@ function readGuide(dbPath, path, focus, maxChars) {
   return { ...page, text: body.slice(start, start + maxChars), truncated: true };
 }
 
-// src/layout.ts
+// src/server/layout.ts
 var COL = 150;
 var ROW = 50;
 var MARGIN = 40;
@@ -20511,14 +20526,14 @@ function layout(objects, edges, origin) {
   });
 }
 
-// src/max-docs.ts
-import { existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
+// src/server/max-docs.ts
+import { existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
 import { homedir } from "node:os";
-import { join as join2 } from "node:path";
+import { join as join3 } from "node:path";
 
-// src/object-index.ts
-import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2 } from "node:fs";
-import { join } from "node:path";
+// src/server/object-index.ts
+import { existsSync as existsSync3, readdirSync, readFileSync as readFileSync2 } from "node:fs";
+import { join as join2 } from "node:path";
 function decodeEntities(s) {
   return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 }
@@ -20555,17 +20570,17 @@ function parseRefpage(xml) {
 }
 function buildIndex(refpagesRoot) {
   const out = [];
-  if (!existsSync2(refpagesRoot))
+  if (!existsSync3(refpagesRoot))
     return out;
   for (const dir of readdirSync(refpagesRoot, { withFileTypes: true })) {
     if (!dir.isDirectory())
       continue;
-    const dirPath = join(refpagesRoot, dir.name);
+    const dirPath = join2(refpagesRoot, dir.name);
     for (const file of readdirSync(dirPath)) {
       if (!file.endsWith(".maxref.xml"))
         continue;
       try {
-        const entry = parseRefpage(readFileSync2(join(dirPath, file), "utf-8"));
+        const entry = parseRefpage(readFileSync2(join2(dirPath, file), "utf-8"));
         if (entry)
           out.push(entry);
       } catch {}
@@ -20678,42 +20693,42 @@ ${cleanText(inner)}`;
   return null;
 }
 
-// src/max-docs.ts
+// src/server/max-docs.ts
 var C74 = "/Applications/Max.app/Contents/Resources/C74";
 var MAX_REFPAGES = `${C74}/docs/refpages`;
 var USERGUIDE_DB = `${C74}/docs/userguide/userguide_search.sqlite`;
 var MAX_APP_HELP = `${C74}/help`;
 var MAX_USER_ROOTS = [
-  join2(homedir(), "Documents/Max 9/Library"),
-  join2(homedir(), "Documents/Max 9/Packages"),
+  join3(homedir(), "Documents/Max 9/Library"),
+  join3(homedir(), "Documents/Max 9/Packages"),
   "/Users/Shared/Max 9/Packages"
 ];
 var REF_DIRS = ["max-ref", "msp-ref", "jit-ref", "m4l-ref"];
 function findHelpPatch(maxclass) {
   const filename = `${maxclass}.maxhelp`;
-  if (existsSync3(MAX_APP_HELP)) {
+  if (existsSync4(MAX_APP_HELP)) {
     try {
-      const flat = join2(MAX_APP_HELP, filename);
-      if (existsSync3(flat))
+      const flat = join3(MAX_APP_HELP, filename);
+      if (existsSync4(flat))
         return flat;
       for (const entry of readdirSync2(MAX_APP_HELP, { withFileTypes: true })) {
         if (!entry.isDirectory())
           continue;
-        const p = join2(MAX_APP_HELP, entry.name, filename);
-        if (existsSync3(p))
+        const p = join3(MAX_APP_HELP, entry.name, filename);
+        if (existsSync4(p))
           return p;
       }
     } catch {}
   }
   for (const root of MAX_USER_ROOTS) {
-    if (!existsSync3(root))
+    if (!existsSync4(root))
       continue;
     try {
       for (const entry of readdirSync2(root, { withFileTypes: true })) {
         if (!entry.isDirectory())
           continue;
-        const p = join2(root, entry.name, "help", filename);
-        if (existsSync3(p))
+        const p = join3(root, entry.name, "help", filename);
+        if (existsSync4(p))
           return p;
       }
     } catch {}
@@ -20722,8 +20737,8 @@ function findHelpPatch(maxclass) {
 }
 function findRefpage(name) {
   for (const dir of REF_DIRS) {
-    const p = join2(MAX_REFPAGES, dir, `${name}.maxref.xml`);
-    if (existsSync3(p))
+    const p = join3(MAX_REFPAGES, dir, `${name}.maxref.xml`);
+    if (existsSync4(p))
       return readFileSync3(p, "utf-8");
   }
   return null;
@@ -20731,7 +20746,7 @@ function findRefpage(name) {
 var objectIndex = null;
 var getIndex = () => objectIndex ??= buildIndex(MAX_REFPAGES);
 
-// src/patch-checks.ts
+// src/server/patch-checks.ts
 var isSignal = (b) => className(b).endsWith("~");
 var BREAKS_LOOP = new Set(["tapin~", "tapout~", "delwrite~", "delread~"]);
 var loopCarrier = (b) => b !== null && isSignal(b) && !BREAKS_LOOP.has(className(b));
@@ -20774,7 +20789,7 @@ function checkPatch(ctx) {
   return [...loops, ...bogus];
 }
 
-// src/safety.ts
+// src/server/safety.ts
 var RUNS_CODE = new Set([
   "js",
   "jsui",
@@ -20795,9 +20810,9 @@ function refusal(spec) {
   return RUNS_CODE.has(name) ? `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.` : null;
 }
 
-// src/mcp-server.ts
-var PROJECT_ROOT = join3(dirname(fileURLToPath(import.meta.url)), "..");
-var BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join3(PROJECT_ROOT, ".bridge.json");
+// src/server/mcp-server.ts
+var PROJECT_ROOT = packageRoot(dirname2(fileURLToPath(import.meta.url)));
+var BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join4(PROJECT_ROOT, ".bridge.json");
 var json = (data) => ({
   content: [{ type: "text", text: JSON.stringify(data) }]
 });

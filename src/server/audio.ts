@@ -2,7 +2,7 @@
  * What the meters of the bridge measured, as the measure_audio tool shows it.
  */
 
-import type { AudioLevel, BridgeCommands } from "./types/bridge.ts";
+import type { AudioLevel, BridgeCommands } from "../shared/bridge-contract.ts";
 
 interface ChannelReport extends AudioLevel {
 	/** Physical output channel of the audio driver, from 1 */

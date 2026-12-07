@@ -4,7 +4,7 @@
  * a console line, a web page), so such an object has to be added by the user.
  */
 
-import type { BoxSpec } from "./types/bridge.ts";
+import type { BoxSpec } from "../shared/bridge-contract.ts";
 
 // Each entry with the digest of its reference page (Max 9.2, C74/docs/refpages
 // and C74/packages/Node for Max/docs/refpages).

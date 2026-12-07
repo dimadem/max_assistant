@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { Box, PatchContext } from "../shared/patch.ts";
 import { layout, originBelow } from "./layout.ts";
-import type { Box, PatchContext } from "./patch.ts";
 import { checkPatch } from "./patch-checks.ts";
 
 const box = (id: string, text: string, maxclass = "newobj"): Box => ({

@@ -2,7 +2,7 @@
  * The Max console as the get_console tool shows it.
  */
 
-import type { BridgeCommands, ConsoleEntry } from "./types/bridge.ts";
+import type { BridgeCommands, ConsoleEntry } from "../shared/bridge-contract.ts";
 
 interface ConsoleReport {
 	entries: ConsoleEntry[];

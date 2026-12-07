@@ -4,8 +4,8 @@
  * live patch, so this is the nearest thing to the truth we can show.
  */
 
+import { type Connection, className, type PatchContext } from "../shared/patch.ts";
 import type { Port, RefSummary } from "./object-index.ts";
-import { type Connection, className, type PatchContext } from "./patch.ts";
 
 /** Documented ports by object class: outlets of cord sources, inlets of cord destinations. */
 export interface PortHints {

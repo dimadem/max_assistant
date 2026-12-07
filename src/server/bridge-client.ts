@@ -4,7 +4,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import type { BridgeCommand, BridgeCommands, BridgeInfo, BridgeReply } from "./types/bridge.ts";
+import type { BridgeCommand, BridgeCommands, BridgeInfo, BridgeReply } from "../shared/bridge-contract.ts";
 
 const NOT_RUNNING =
 	"The Max bridge is not running. In Max, open Extras > Max Assistant Bridge (or Max Assistant Chat).";

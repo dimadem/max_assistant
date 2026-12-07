@@ -213,12 +213,12 @@ only.
 | Command                 | Purpose                                                     |
 | ----------------------- | ----------------------------------------------------------- |
 | `bun run build`         | `build:chat && build:mcp && build:ui`                       |
-| `bun run build:chat`    | `src/chat.ts` → `code/max_assistant.chat.js` (node target)  |
-| `bun run build:mcp`     | `src/mcp-server.ts` → `code/mcp-server.js` (node target)    |
+| `bun run build:chat`    | `src/chat/chat.ts` → `code/max_assistant.chat.js` (node)    |
+| `bun run build:mcp`     | `src/server/mcp-server.ts` → `code/mcp-server.js` (node)    |
 | `bun run build:mcpb`    | `build:mcp`, then `dist/max_assistant-<version>.mcpb`       |
-| `bun run build:ui`      | `src/ui/app.ts` → `ui/app.js` (browser IIFE)                |
+| `bun run build:ui`      | `src/chat/ui/app.ts` → `ui/app.js` (browser IIFE)           |
 | `bun run link:max`      | symlink the repo into `~/Documents/Max 9/Packages`          |
-| `bun run dev`           | run `src/chat.ts` directly (no bundle)                      |
+| `bun run dev`           | run `src/chat/chat.ts` directly (no bundle)                 |
 | `bun run dev:ui`        | Bun static server over `ui/`                                |
 | `bun run mcp`           | start the MCP server (normally spawned by `claude`)         |
 | `bun run audit`         | typecheck + biome check + knip + `bun outdated`             |
@@ -244,9 +244,9 @@ full CSS, SVG, web fonts, and Chrome DevTools. The only channel between
 the page and the Max patcher is the `window.max` object that Max injects
 into the page.
 
-`ui/app.js` is a **build artifact** — source is `src/ui/app.ts`, bundled
+`ui/app.js` is a **build artifact** — source is `src/chat/ui/app.ts`, bundled
 to an IIFE by `bun run build:ui`. Both sides import selector constants
-and text codec from `src/ui-protocol.ts`, so the protocol is a single
+and text codec from `src/chat/ui-protocol.ts`, so the protocol is a single
 source of truth shared between Max (Node-for-Max) and the browser page.
 
 ### The `[jweb]` object
@@ -266,7 +266,7 @@ Everything else is delivered as a message into the inlet:
   remote).
 - `back`, `reload` — navigation.
 
-The URL is computed from `PROJECT_ROOT` in `src/chat.ts` and sent
+The URL is computed from `PROJECT_ROOT` in `src/chat/chat.ts` and sent
 on startup, so the path is not hardcoded anywhere:
 
 ```ts
@@ -297,7 +297,7 @@ For text payloads this project wraps the body in JSON on the Max side and
 reassembles on the jweb side:
 
 ```ts
-// src/chat.ts
+// src/chat/chat.ts
 Max.outlet("appendAssistant", JSON.stringify({ text: "line one\nline two" }));
 ```
 
@@ -396,28 +396,31 @@ classes are not available inside `jweb`.
 ## Project layout
 
 ```
-src/
-  chat.ts               [node.script] entry: chat, spawns claude, runs the bridge
-  claude-stream.ts      stream-json parsing + status lines for the chat
-  bridge-server.ts      local HTTP endpoint → `command` to [v8], awaits `bridgeResult`
-  bridge-client.ts      used by the MCP server to call the bridge (.bridge.json)
-  mcp-server.ts         MCP tools + instructions (stdio)
-  max-docs.ts           Max.app doc paths: refpages, help patches, User Guide db
-  object-index.ts       search index over *.maxref.xml
-  guide.ts              User Guide search/read (node:sqlite, FTS4)
-  layout.ts             auto-layout for create_patch_fragment
-  patch-checks.ts       warnings: signal feedback loops, jbogus objects
-  port-hints.ts         documented ports of the two objects of a refused patchcord
-  fragment.ts           create_patch_fragment answer: built, failed, port hints
-  safety.ts             objects the assistant refuses to create (they run code)
-  box-spec.ts           text → box spec with tokenised atoms (object / message / comment)
-  patch.ts              PatchContext (boxes, connections by id), .maxpat → PatchContext
-  console.ts            get_console: bridge console log → tool answer
-  audio.ts              measure_audio: meter readings → dBFS and findings
-  ui-protocol.ts        Max ↔ jweb selectors and JSON text codec
-  types/
-    bridge.ts           MCP ↔ [v8 max_assistant.bridge.js] command contract (params + results)
-  ui/app.ts             jweb entry
+src/                    by where the code runs
+  shared/               used by more than one program
+    bridge-contract.ts  MCP ↔ [v8 max_assistant.bridge.js] command contract (params + results)
+    patch.ts            PatchContext (boxes, connections by id), .maxpat → PatchContext
+    package-root.ts     the package folder: nearest ancestor with package-info.json
+  server/               the MCP server (Node/Bun, stdio)
+    mcp-server.ts       entry: MCP tools + instructions
+    bridge-client.ts    calls the bridge (.bridge.json)
+    max-docs.ts         Max.app doc paths: refpages, help patches, User Guide db
+    object-index.ts     search index over *.maxref.xml
+    guide.ts            User Guide search/read (node:sqlite, FTS4)
+    layout.ts           auto-layout for create_patch_fragment
+    patch-checks.ts     warnings: signal feedback loops, jbogus objects
+    box-spec.ts         text → box spec with tokenised atoms (object / message / comment)
+    safety.ts           objects the assistant refuses to create (they run code)
+    port-hints.ts       documented ports of the two objects of a refused patchcord
+    fragment.ts         create_patch_fragment answer: built, failed, port hints
+    console.ts          get_console: bridge console log → tool answer
+    audio.ts            measure_audio: meter readings → dBFS and findings
+  chat/                 the in-Max chat
+    chat.ts             [node.script] entry: chat, spawns claude, runs the bridge
+    claude-stream.ts    stream-json parsing + status lines for the chat
+    bridge-server.ts    local HTTP endpoint → `command` to [v8], awaits `bridgeResult`
+    ui-protocol.ts      Max ↔ jweb selectors and JSON text codec
+    ui/app.ts           the [jweb] page
 scripts/
   ui-server.ts          Bun static server for UI (port 5173)
   link-package.ts       symlink the repo into Max's Packages folder
@@ -458,7 +461,7 @@ them without a build step. Edit `src/` and run `bun run build`.
 
 ## MCP server
 
-`src/mcp-server.ts`, built to `code/mcp-server.js`. MCP TypeScript SDK **v2**
+`src/server/mcp-server.ts`, built to `code/mcp-server.js`. MCP TypeScript SDK **v2**
 (`@modelcontextprotocol/server`); `serveStdio` serves both 2025-11-25 clients
 (Claude Desktop / Code today) and stateless 2026-07-28 clients. Usage rules are
 sent as server `instructions`. Errors are tool results with `isError: true`
@@ -532,7 +535,7 @@ report; `[average~]` in `rms` mode is set to a window of `seconds × sampling
 rate` samples and read through `[snapshot~]`. The bridge cannot answer later,
 so the MCP server sends the bridge command twice, `seconds` apart: the first
 starts the reading, the second returns it. dBFS values (`20·log10`, `null`
-for silence) and the findings are computed in `src/audio.ts`. With audio off
+for silence) and the findings are computed in `src/server/audio.ts`. With audio off
 the answer comes at once: `dsp: false`, zeros.
 
 `set_audio` sends `; dsp start` / `; dsp stop` — Max's global audio switch —
@@ -561,7 +564,7 @@ Limits:
 
 The model acts on text it did not write (a patch, the console, a guide page),
 so the MCP server refuses to create object boxes that run arbitrary code
-inside Max (`src/safety.ts`): `js`, `jsui`, `v8`, `v8ui`, `v8.codebox`,
+inside Max (`src/server/safety.ts`): `js`, `jsui`, `v8`, `v8ui`, `v8.codebox`,
 `jstrigger` (JavaScript), `node.script`, `node.codebox` (a Node.js process),
 `mxj`, `mxj~` (Java) and `jit.gl.lua` (Lua). `create_object` fails;
 `create_patch_fragment` fails that box only. The error asks the user to add
