@@ -6,7 +6,8 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"ignoreUnknown": false
+		"ignoreUnknown": false,
+		"includes": ["**", "!javascript/max_assistant.bridge.js"]
 	},
 	"formatter": {
 		"enabled": true,
@@ -34,17 +35,5 @@
 				"organizeImports": "on"
 			}
 		}
-	},
-	"overrides": [
-		{
-			"includes": ["**/max_assistant.bridge.js"],
-			"linter": {
-				"rules": {
-					"correctness": {
-						"noUndeclaredVariables": "off"
-					}
-				}
-			}
-		}
-	]
+	}
 }

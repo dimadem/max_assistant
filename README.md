@@ -134,7 +134,7 @@ MCP server itself runs under Node 22.13+ or Bun; the chat also needs the
 
 ```bash
 bun install
-bun run build                 # build:chat + build:mcp + build:ui
+bun run build                 # build:bridge + build:chat + build:mcp + build:ui
 bun run link:max              # symlink this repo into ~/Documents/Max 9/Packages
 ```
 
@@ -212,7 +212,8 @@ only.
 
 | Command                 | Purpose                                                     |
 | ----------------------- | ----------------------------------------------------------- |
-| `bun run build`         | `build:chat && build:mcp && build:ui`                       |
+| `bun run build`         | `build:bridge && build:chat && build:mcp && build:ui`       |
+| `bun run build:bridge`  | `src/bridge/bridge.ts` → `javascript/max_assistant.bridge.js` (IIFE for `[v8]`) |
 | `bun run build:chat`    | `src/chat/chat.ts` → `code/max_assistant.chat.js` (node)    |
 | `bun run build:mcp`     | `src/server/mcp-server.ts` → `code/mcp-server.js` (node)    |
 | `bun run build:mcpb`    | `build:mcp`, then `dist/max_assistant-<version>.mcpb`       |
@@ -221,7 +222,7 @@ only.
 | `bun run dev`           | run `src/chat/chat.ts` directly (no bundle)                 |
 | `bun run dev:ui`        | Bun static server over `ui/`                                |
 | `bun run mcp`           | start the MCP server (normally spawned by `claude`)         |
-| `bun run audit`         | typecheck + biome check + knip + `bun outdated`             |
+| `bun run audit`         | typecheck (both configurations) + biome check + knip + `bun outdated` |
 
 ## Tech Stack
 
@@ -376,7 +377,10 @@ Elements — are available against the live `jweb` page.
 ### Hot-reload
 
 - `code/max_assistant.chat.js` — reloaded by `[node.script @watch 1]` on change.
-- `javascript/max_assistant.bridge.js` — reloaded by `[v8]` (`autowatch: 1`).
+- `javascript/max_assistant.bridge.js` — reloaded by `[v8]` (`autowatch: 1`)
+  when `bun run build:bridge` rewrites it. The reloaded script has forgotten
+  the target, the location and the ids, and knows no patch until a patcher
+  window of Max has been in front.
 - `patchers/max_assistant.bridge.maxpat` — Max reloads the open instances
   when the file is saved. Do not save it while Max has a window the bridge
   made itself (the "assistant work" patcher) open: Max 9.2.1 crashed once
@@ -415,6 +419,28 @@ src/                    by where the code runs
     fragment.ts         create_patch_fragment answer: built, failed, port hints
     console.ts          get_console: bridge console log → tool answer
     audio.ts            measure_audio: meter readings → dBFS and findings
+  bridge/               the script in Max's [v8] (own tsconfig.json: no DOM, no Node)
+    bridge.ts           entry: [v8] setup, message handlers (`command`, `pin`, `reset`, …)
+    max.d.ts            Max's JavaScript API, as far as the bridge uses it
+    commands.ts         the command table, typed by the contract; `execute`
+    handler.ts          handler and outcome types
+    request.ts          HTTP request check, command JSON → type + params
+    http.ts             HTTP transport: server, token, .bridge.json
+    host.ts             where the [v8] sits: embedded / standalone, the hosting box, the bridge hosts
+    entry.ts            a remembered patcher window and whether it is still open
+    shared.ts           the Global all bridges share
+    target.ts           the patch to edit: focus tracking, pin, the patch the bridge opens
+    location.ts         the level inside the target (subpatchers)
+    ids.ts              stable `obj-<n>` ids
+    box.ts              a box's identity and rectangle
+    snapshot.ts         live patch → PatchContext, id → object
+    mutations.ts        create / connect / disconnect / delete / fragment
+    navigation.ts       get_context, list_patches, select_patch, open / close_subpatcher
+    taps.ts             the objects the abstraction wires to the [v8]
+    console.ts          Max console: the `console_line` messages, get_console
+    console-log.ts      the console log: numbering, errors, cursor
+    audio.ts            audio: the `audio_*` messages, measure / get / set_audio
+    audio-window.ts     the time window of a measurement
   chat/                 the in-Max chat
     chat.ts             [node.script] entry: chat, spawns claude, runs the bridge
     claude-stream.ts    stream-json parsing + status lines for the chat
@@ -429,7 +455,7 @@ code/
   max_assistant.chat.js build artifact — loaded by [node.script]
   mcp-server.js         build artifact — MCP server for any client
 javascript/
-  max_assistant.bridge.js  [v8]: target patch and level inside it, live snapshot, commands, console log, audio, HTTP
+  max_assistant.bridge.js  build artifact — loaded by [v8] (Max finds it by name on its search path)
 patchers/
   max_assistant.bridge.maxpat  the bridge abstraction: [v8 max_assistant.bridge.js #1 #2] + console tap + audio meters
 ui/                     index.html, style.css, app.js (build artifact)
@@ -443,8 +469,9 @@ reference/              Max 9 PDF reference
 .bridge.json            runtime: bridge port + token (gitignored)
 ```
 
-`code/*.js` and `ui/app.js` are build artifacts tracked in git so Max loads
-them without a build step. Edit `src/` and run `bun run build`.
+`code/*.js`, `javascript/max_assistant.bridge.js` and `ui/app.js` are build
+artifacts tracked in git so Max loads them without a build step. Edit `src/`
+and run `bun run build`.
 
 ## Request flow (chat inside Max)
 
@@ -601,7 +628,18 @@ This is a check on the class name of a new box, nothing more. Not covered:
   `T | null`, and every field is always present — in our types, in function
   parameters and on the bridge wire. Foreign input is converted at its
   boundary: `parseEvent` (claude CLI JSON), `convertMaxpat` (.maxpat files),
-  tool arguments (zod schema → handler defaults), `window.max` in the UI.
+  tool arguments (zod schema → handler defaults), `window.max` in the UI,
+  Max's JavaScript API in the bridge (`src/bridge/max.d.ts` says what Max
+  returns — `null`, 0 / 1; the modules that read it convert).
+- **Two runtimes, two type-checks.** `src/bridge` runs in Max's `[v8]`: its
+  `tsconfig.json` extends the root one (same strictness) with `lib: ESNext`
+  and no `types`, so the DOM, Node and Bun do not exist there and Max's
+  globals (`File`, `post`, `outlet`…) do. The bridge's tests run under Bun and
+  are checked by the root `tsconfig.json`, with the modules they import —
+  those that do not touch Max. `bun run typecheck` runs both.
+- **The bridge is compiled against the contract**: its command table
+  (`src/bridge/commands.ts`) is typed by `BridgeCommands`, so a command, a
+  param or a result the contract changes fails `tsc` until the bridge follows.
 - **One shape per concept**: a patchcord is `{ from, outlet, to, inlet }`
   everywhere (tools, bridge, snapshots).
 - `bun run audit` = typecheck + biome + knip; keep it clean.

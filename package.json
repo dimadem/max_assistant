@@ -5,7 +5,8 @@
 	"scripts": {
 		"dev": "bun run src/chat/chat.ts",
 		"dev:ui": "bun run scripts/ui-server.ts",
-		"build": "bun run build:chat && bun run build:mcp && bun run build:ui",
+		"build": "bun run build:bridge && bun run build:chat && bun run build:mcp && bun run build:ui",
+		"build:bridge": "bun build src/bridge/bridge.ts --outfile javascript/max_assistant.bridge.js --format iife --packages external",
 		"build:chat": "bun build src/chat/chat.ts --outfile code/max_assistant.chat.js --target node --external max-api",
 		"build:mcp": "bun build src/server/mcp-server.ts --outfile code/mcp-server.js --target node",
 		"build:mcpb": "bun run build:mcp && bun run scripts/build-mcpb.ts",
@@ -15,7 +16,7 @@
 		"lint": "bunx biome lint --write",
 		"check": "bunx biome check --write",
 		"knip": "bunx knip",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p src/bridge",
 		"audit": "bun run typecheck && bun run check && bun run knip && bun outdated",
 		"link:max": "bun run scripts/link-package.ts"
 	},
@@ -28,6 +29,8 @@
 	},
 	"knip": {
 		"entry": [
+			"src/bridge/bridge.ts",
+			"src/bridge/max.d.ts",
 			"src/chat/ui/app.ts",
 			"src/**/*.test.ts"
 		],

@@ -1,7 +1,6 @@
 /**
- * Contract between the MCP server and [v8 max_assistant.bridge.js]. The bridge is plain JS,
- * so this file is the source of truth: keep its `queries` / `navigation` /
- * `audio` / `mutations` in sync with `BridgeCommands`.
+ * Contract between the MCP server and [v8 max_assistant.bridge.js]: both are
+ * compiled against it (the bridge's command table in src/bridge/commands.ts).
  *
  * Every field is always present on the wire — absent values are `null`.
  */
@@ -64,7 +63,10 @@ interface OpenPatch {
 	target: boolean;
 }
 
+/** No params: nothing may be passed. */
 type Empty = Record<string, never>;
+/** No result: the reply is `ok` alone. */
+type Nothing = Record<never, never>;
 
 /** A fresh snapshot of the level a command edited or arrived at. */
 interface Snapshot {
@@ -99,7 +101,7 @@ export interface BridgeCommands {
 	/** Is Max's audio on, as [dspstate~] last reported it. `metering` as in measure_audio. */
 	get_audio: { params: Empty; result: { metering: boolean; dsp: boolean } };
 	/** Asks Max to turn audio on or off. Max does it about 0.1 s later: get_audio then shows the state reached. */
-	set_audio: { params: { on: boolean }; result: Empty };
+	set_audio: { params: { on: boolean }; result: Nothing };
 	/** Patches seen while Max was last in front (see the bridge script), and the one the bridge opened. */
 	list_patches: { params: Empty; result: { patches: OpenPatch[] } };
 	/** Lock edits to the patch with this title; `null` goes back to following the focused window. */
@@ -129,7 +131,10 @@ export type BridgeMutation =
 	| "delete_object"
 	| "create_fragment";
 
-/** `ok: false` means the command did not run (or was refused); nothing else is sent. */
-export type BridgeReply<K extends BridgeCommand> =
-	| ({ ok: true } & BridgeCommands[K]["result"])
-	| { ok: false; error: string };
+/** The command did not run (or was refused); nothing else is sent. */
+export interface BridgeFailure {
+	ok: false;
+	error: string;
+}
+
+export type BridgeReply<K extends BridgeCommand> = ({ ok: true } & BridgeCommands[K]["result"]) | BridgeFailure;
