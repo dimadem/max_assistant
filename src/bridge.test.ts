@@ -21,21 +21,21 @@ writeFileSync(infoPath, JSON.stringify(info));
 afterAll(() => bridge.close());
 
 test("round-trips a command through HTTP and the fake Max", async () => {
-	expect(await callBridge(infoPath, "get_context")).toEqual({ ok: true, echo: "get_context" } as never);
+	expect(await callBridge(infoPath, "get_context", {})).toEqual({ ok: true, echo: "get_context" } as never);
 });
 
 test("times out when Max never answers", async () => {
-	expect(errorOf(await callBridge(infoPath, "silent" as "get_context"))).toContain("did not answer");
+	expect(errorOf(await callBridge(infoPath, "silent" as "get_context", {}))).toContain("did not answer");
 });
 
 test("rejects a wrong token", async () => {
 	const bad = join(dir, "bad.json");
 	writeFileSync(bad, JSON.stringify({ ...info, token: "nope" }));
-	expect(errorOf(await callBridge(bad, "get_context"))).toBe("bad token");
+	expect(errorOf(await callBridge(bad, "get_context", {}))).toBe("bad token");
 });
 
 test("reports Max not running when the info file is missing", async () => {
-	expect(errorOf(await callBridge(join(dir, "missing.json"), "get_context"))).toContain("not running");
+	expect(errorOf(await callBridge(join(dir, "missing.json"), "get_context", {}))).toContain("not running");
 });
 
 test("falls back to the next port when busy", async () => {

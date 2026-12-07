@@ -75,9 +75,9 @@
                         "defer": 0,
                         "watch": 1
                     },
-                    "text": "node.script assistant.js @autostart 1 @watch 1",
+                    "text": "node.script max_assistant.chat.js @autostart 1 @watch 1",
                     "textfile": {
-                        "filename": "assistant.js",
+                        "filename": "max_assistant.chat.js",
                         "flags": 0,
                         "embed": 0,
                         "autowatch": 1
@@ -98,24 +98,14 @@
             },
             {
                 "box": {
-                    "filename": "bridge.js",
-                    "id": "obj-v8",
+                    "id": "obj-bridge",
                     "maxclass": "newobj",
                     "numinlets": 1,
                     "numoutlets": 1,
                     "outlettype": [ "" ],
-                    "patching_rect": [ 40.0, 575.0, 90.0, 22.0 ],
-                    "saved_object_attributes": {
-                        "parameter_enable": 0
-                    },
-                    "text": "v8 bridge.js",
-                    "textfile": {
-                        "filename": "bridge.js",
-                        "flags": 0,
-                        "embed": 0,
-                        "autowatch": 1
-                    },
-                    "varname": "v8"
+                    "patching_rect": [ 40.0, 575.0, 180.0, 22.0 ],
+                    "text": "max_assistant.bridge standalone",
+                    "varname": "bridge"
                 }
             }
         ],
@@ -158,7 +148,7 @@
             },
             {
                 "patchline": {
-                    "destination": [ "obj-v8", 0 ],
+                    "destination": [ "obj-bridge", 0 ],
                     "source": [ "obj-route-bridge", 0 ]
                 }
             },
@@ -172,7 +162,7 @@
                 "patchline": {
                     "destination": [ "obj-assistant", 0 ],
                     "midpoints": [ 49.5, 605.0, 22.0, 605.0, 22.0, 487.0, 49.5, 487.0 ],
-                    "source": [ "obj-v8", 0 ]
+                    "source": [ "obj-bridge", 0 ]
                 }
             }
         ],

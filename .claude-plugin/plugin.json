@@ -1,0 +1,21 @@
+{
+	"name": "max-assistant",
+	"displayName": "Max Assistant",
+	"version": "0.2.0",
+	"description": "Read and build Max/MSP patches in your running Max 9.2+ (MCP server + setup skill).",
+	"author": {
+		"name": "Dima Dem"
+	},
+	"homepage": "https://github.com/dimadem/max_assistant",
+	"repository": "https://github.com/dimadem/max_assistant",
+	"keywords": ["max", "max-msp", "cycling74", "audio", "patching"],
+	"mcpServers": {
+		"max-msp": {
+			"command": "bun",
+			"args": ["${CLAUDE_PLUGIN_ROOT}/code/mcp-server.js"],
+			"env": {
+				"MAX_BRIDGE_INFO": "${HOME}/Documents/Max 9/Packages/max_assistant/.bridge.json"
+			}
+		}
+	}
+}

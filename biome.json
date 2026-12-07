@@ -37,7 +37,7 @@
 	},
 	"overrides": [
 		{
-			"includes": ["**/bridge.js"],
+			"includes": ["**/max_assistant.bridge.js"],
 			"linter": {
 				"rules": {
 					"correctness": {

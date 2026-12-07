@@ -1,5 +1,5 @@
 /**
- * Turn what the agent wrote into a box spec for [v8 bridge.js]. All
+ * Turn what the agent wrote into a box spec for [v8 max_assistant.bridge.js]. All
  * tokenising happens here (testable), so v8 only applies atoms:
  *   object          → newdefault(x, y, ...atoms)          atoms[0] = classname
  *   message/comment → newdefault(x, y, box) + set ...atoms ("," ";" are atoms)

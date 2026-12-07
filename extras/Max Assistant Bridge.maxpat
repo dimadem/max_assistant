@@ -30,12 +30,12 @@
 						33.0
 					],
 					"linecount": 2,
-					"text": "MCP bridge on [v8] alone (Max 9.2+). Keep this window open; click your patch, then ask Claude."
+					"text": "MCP bridge for Claude (Max 9.2+). Keep this window open; click the patch you want edited, then ask Claude."
 				}
 			},
 			{
 				"box": {
-					"id": "obj-v8",
+					"id": "obj-bridge",
 					"maxclass": "newobj",
 					"numinlets": 1,
 					"numoutlets": 1,
@@ -45,20 +45,11 @@
 					"patching_rect": [
 						30.0,
 						80.0,
-						120.0,
+						215.0,
 						22.0
 					],
-					"saved_object_attributes": {
-						"parameter_enable": 0
-					},
-					"text": "v8 bridge.js http",
-					"textfile": {
-						"filename": "bridge.js",
-						"flags": 0,
-						"embed": 0,
-						"autowatch": 1
-					},
-					"varname": "v8"
+					"text": "max_assistant.bridge http standalone",
+					"varname": "bridge"
 				}
 			}
 		],

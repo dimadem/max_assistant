@@ -1,0 +1,14 @@
+{
+	"name": "max-assistant",
+	"description": "Max Assistant: Claude reads and builds Max/MSP patches",
+	"owner": {
+		"name": "Dima Dem"
+	},
+	"plugins": [
+		{
+			"name": "max-assistant",
+			"source": "./",
+			"description": "Read and build Max/MSP patches in your running Max 9.2+"
+		}
+	]
+}

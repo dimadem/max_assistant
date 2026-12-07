@@ -1,0 +1,38 @@
+{
+	"manifest_version": "0.3",
+	"name": "max_assistant",
+	"display_name": "Max Assistant",
+	"version": "0.2.0",
+	"description": "Let Claude read and build Max/MSP patches in your running Max 9.2+.",
+	"long_description": "MCP server for Cycling '74 Max. It reads the live patch, searches the object reference and the User Guide that ship with Max, and creates, connects and deletes boxes in the patch you are working on.\n\nRequires the Max Assistant package installed in Max 9.2 or later (`~/Documents/Max 9/Packages/max_assistant`) and **Extras > Max Assistant Bridge** open in Max. macOS only.",
+	"author": {
+		"name": "Dima Dem"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/dimadem/max_assistant"
+	},
+	"homepage": "https://github.com/dimadem/max_assistant",
+	"documentation": "https://github.com/dimadem/max_assistant#readme",
+	"support": "https://github.com/dimadem/max_assistant/issues",
+	"server": {
+		"type": "node",
+		"entry_point": "server/index.js",
+		"mcp_config": {
+			"command": "node",
+			"args": ["${__dirname}/server/index.js"],
+			"env": {
+				"MAX_BRIDGE_INFO": "${HOME}/Documents/Max 9/Packages/max_assistant/.bridge.json"
+			}
+		}
+	},
+	"tools_generated": true,
+	"prompts_generated": true,
+	"keywords": ["max", "max-msp", "cycling74", "audio", "patching"],
+	"compatibility": {
+		"platforms": ["darwin"],
+		"runtimes": {
+			"node": ">=22.13.0"
+		}
+	}
+}

@@ -1,4 +1,4 @@
-// src/assistant.ts
+// src/chat.ts
 import { spawn } from "node:child_process";
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { unlinkSync, writeFileSync } from "node:fs";
@@ -38,7 +38,7 @@ function createBridgeServer(sendToMax, timeoutMs) {
         pending.delete(requestId);
         resolve({
           ok: false,
-          error: `Max did not answer "${cmd["type"]}" within ${timeoutMs} ms (is [v8 bridge.js] loaded?)`
+          error: `Max did not answer "${cmd["type"]}" within ${timeoutMs} ms (is [v8 max_assistant.bridge.js] loaded?)`
         });
       }, timeoutMs);
       pending.set(requestId, (r) => {
@@ -161,7 +161,7 @@ var UI_IN = {
 };
 var encodeText = (text) => JSON.stringify({ text });
 
-// src/assistant.ts
+// src/chat.ts
 var scriptDir = dirname(fileURLToPath(import.meta.url));
 var PROJECT_ROOT = join(scriptDir, "..");
 var BRIDGE_INFO = join(PROJECT_ROOT, ".bridge.json");

@@ -1,7 +1,7 @@
 /**
  * Local HTTP endpoint inside [node.script]. MCP servers (any client: the
  * in-Max chat, Claude Desktop, Claude Code…) POST commands here; we forward
- * them to [v8 bridge.js] as a Max message and resolve when `bridgeResult`
+ * them to [v8 max_assistant.bridge.js] as a Max message and resolve when `bridgeResult`
  * comes back. Replaces the old commands.ndjson polling.
  *
  * Discovery: `<root>/.bridge.json` = { port, token }. Requests must carry
@@ -43,7 +43,7 @@ export function createBridgeServer(sendToMax: (json: string) => void, timeoutMs:
 				pending.delete(requestId);
 				resolve({
 					ok: false,
-					error: `Max did not answer "${cmd["type"]}" within ${timeoutMs} ms (is [v8 bridge.js] loaded?)`,
+					error: `Max did not answer "${cmd["type"]}" within ${timeoutMs} ms (is [v8 max_assistant.bridge.js] loaded?)`,
 				});
 			}, timeoutMs);
 			pending.set(requestId, (r) => {

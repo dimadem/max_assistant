@@ -6,12 +6,13 @@
 import { readFileSync } from "node:fs";
 import type { BridgeCommand, BridgeCommands, BridgeInfo, BridgeReply } from "./types/bridge.ts";
 
-const NOT_RUNNING = "The Max bridge is not running. Open max_assistant.maxproj in Max (it starts the bridge).";
+const NOT_RUNNING =
+	"The Max bridge is not running. In Max, open Extras > Max Assistant Bridge (or Max Assistant Chat).";
 
 export async function callBridge<K extends BridgeCommand>(
 	infoPath: string,
 	type: K,
-	...[params]: BridgeCommands[K]["params"] extends Record<string, never> ? [] : [BridgeCommands[K]["params"]]
+	params: BridgeCommands[K]["params"],
 ): Promise<BridgeReply<K>> {
 	try {
 		const info: BridgeInfo = JSON.parse(readFileSync(infoPath, "utf-8"));
@@ -20,7 +21,8 @@ export async function callBridge<K extends BridgeCommand>(
 			headers: { "content-type": "application/json", "x-bridge-token": info.token },
 			body: JSON.stringify({ type, ...params }),
 		});
-		return (await res.json()) as BridgeReply<K>;
+		const reply: BridgeReply<K> = await res.json();
+		return reply;
 	} catch {
 		return { ok: false, error: NOT_RUNNING };
 	}

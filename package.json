@@ -1,13 +1,14 @@
 {
-	"name": "assistant",
+	"name": "max_assistant",
 	"type": "module",
 	"private": true,
 	"scripts": {
-		"dev": "bun run src/assistant.ts",
+		"dev": "bun run src/chat.ts",
 		"dev:ui": "bun run scripts/ui-server.ts",
-		"build": "bun run build:agent && bun run build:mcp && bun run build:ui",
-		"build:agent": "bun build src/assistant.ts --outfile code/assistant.js --target node --external max-api",
-		"build:mcp": "bun build src/mcp-server.ts --outfile code/mcp-server.js --target bun",
+		"build": "bun run build:chat && bun run build:mcp && bun run build:ui",
+		"build:chat": "bun build src/chat.ts --outfile code/max_assistant.chat.js --target node --external max-api",
+		"build:mcp": "bun build src/mcp-server.ts --outfile code/mcp-server.js --target node",
+		"build:mcpb": "bun run build:mcp && bun run scripts/build-mcpb.ts",
 		"build:ui": "bun build src/ui/app.ts --outfile ui/app.js --target browser --format iife",
 		"mcp": "bun run src/mcp-server.ts",
 		"format": "bunx biome format --write",
@@ -15,7 +16,8 @@
 		"check": "bunx biome check --write",
 		"knip": "bunx knip",
 		"typecheck": "tsc --noEmit",
-		"audit": "bun run typecheck && bun run check && bun run knip && bun outdated"
+		"audit": "bun run typecheck && bun run check && bun run knip && bun outdated",
+		"link:max": "bun run scripts/link-package.ts"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.4.11",

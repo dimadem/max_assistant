@@ -11,10 +11,12 @@ const box = (id: string, text: string, maxclass = "newobj"): Box => ({
 	inlets: 2,
 	outlets: 1,
 	selected: false,
+	subpatcher: false,
 });
 const free = (name: string) => ({ name, x: null, y: null });
 const patch = (boxes: Box[], connections: PatchContext["connections"]): PatchContext => ({
 	patch: "",
+	path: [],
 	boxes,
 	connections,
 });

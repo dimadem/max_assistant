@@ -10,19 +10,25 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { type CallToolResult, McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
+import { audioReport } from "./audio.ts";
 import { toBoxSpec } from "./box-spec.ts";
 import { callBridge } from "./bridge-client.ts";
+import { consoleReport } from "./console.ts";
+import { fragmentReport } from "./fragment.ts";
 import { readGuide, searchGuide } from "./guide.ts";
 import { layout, originBelow } from "./layout.ts";
 import { findHelpPatch, findRefpage, getIndex, MAX_REFPAGES, USERGUIDE_DB } from "./max-docs.ts";
-import { refpageItem, searchIndex, summarizeRefpage } from "./object-index.ts";
-import { convertMaxpat, EMPTY_PATCH, type PatchContext, type RawMaxpat } from "./patch.ts";
+import { type RefSummary, refpageItem, searchIndex, summarizeRefpage } from "./object-index.ts";
+import { type Connection, convertMaxpat, EMPTY_PATCH, type PatchContext, type RawMaxpat } from "./patch.ts";
 import { checkPatch } from "./patch-checks.ts";
-import type { BridgeCommands, BridgeMutation } from "./types/bridge.ts";
+import { portHints } from "./port-hints.ts";
+import { refusal } from "./safety.ts";
+import type { BoxSpec, BridgeCommands, BridgeMutation, BridgeReply } from "./types/bridge.ts";
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 // Overridable for tests so they never touch the live bridge file.
@@ -40,13 +46,18 @@ const fail = (message: string, data: Record<string, unknown> | null): CallToolRe
 	isError: true,
 });
 
+function warningsOf(ctx: PatchContext): { warnings: string[] } | null {
+	const warnings = checkPatch(ctx);
+	return warnings.length ? { warnings } : null;
+}
+
 // The patch as the model sees it. Fields that carry nothing (null port counts,
-// unselected, no warnings) are left out to keep the answer short.
-function describePatch(ctx: PatchContext, show: { rect: boolean; warnings: boolean }) {
+// unselected, not a subpatcher, no warnings) are left out to keep the answer short.
+function describePatch(ctx: PatchContext, show: { path: boolean; rect: boolean; warnings: boolean }) {
 	const selection = ctx.boxes.filter((b) => b.selected).map((b) => b.id);
-	const warnings = show.warnings ? checkPatch(ctx) : [];
 	return {
 		patch: ctx.patch,
+		...(show.path ? { path: ctx.path } : {}),
 		objects: ctx.boxes.map((b) => ({
 			id: b.id,
 			maxclass: b.maxclass,
@@ -55,17 +66,18 @@ function describePatch(ctx: PatchContext, show: { rect: boolean; warnings: boole
 			...(b.inlets === null ? {} : { inlets: b.inlets }),
 			...(b.outlets === null ? {} : { outlets: b.outlets }),
 			...(b.selected ? { selected: true } : {}),
+			...(b.subpatcher ? { subpatcher: true } : {}),
 		})),
 		...(selection.length ? { selection } : {}),
 		connections: ctx.connections,
-		...(warnings.length ? { warnings } : {}),
+		...(show.warnings ? warningsOf(ctx) : null),
 	};
 }
 
-const FULL = { rect: true, warnings: true } as const;
+const FULL = { path: true, rect: true, warnings: true } as const;
 
 async function liveContext() {
-	return callBridge(BRIDGE_INFO, "get_context");
+	return callBridge(BRIDGE_INFO, "get_context", {});
 }
 
 // Read the live patch, or fail the tool call with the bridge error.
@@ -78,13 +90,53 @@ async function withContext(
 
 // Mutating bridge command → its result + patch warnings (no full context dump).
 async function mutate<K extends BridgeMutation>(type: K, params: BridgeCommands[K]["params"]): Promise<CallToolResult> {
-	const reply = await callBridge(BRIDGE_INFO, type, ...([params] as never));
+	const reply = await callBridge(BRIDGE_INFO, type, params);
 	if (!reply.ok) return fail(reply.error, null);
 	const { ok: _ok, context, ...result } = reply;
-	const warnings = checkPatch(context);
-	const body = { ...result, ...(warnings.length ? { warnings } : {}) };
-	const errors = "errors" in result && Array.isArray(result.errors) ? result.errors : [];
-	return errors.length ? fail(`${errors.length} item(s) failed — see errors`, body) : json({ ok: true, ...body });
+	return json({ ok: true, ...result, ...warningsOf(context) });
+}
+
+// open_subpatcher / close_subpatcher → the level arrived at, as get_patch_context shows it.
+async function navigate<K extends "open_subpatcher" | "close_subpatcher">(
+	type: K,
+	params: BridgeCommands[K]["params"],
+): Promise<CallToolResult> {
+	const reply = await callBridge(BRIDGE_INFO, type, params);
+	return reply.ok ? json(describePatch(reply.context, FULL)) : fail(reply.error, null);
+}
+
+// list_patches / select_patch → the open patches, the target marked.
+async function patches<K extends "list_patches" | "select_patch">(
+	type: K,
+	params: BridgeCommands[K]["params"],
+): Promise<CallToolResult> {
+	const reply = await callBridge(BRIDGE_INFO, type, params);
+	return reply.ok ? json({ patches: reply.patches }) : fail(reply.error, null);
+}
+
+// What create_fragment answers when asked for nothing; said here so that the
+// bridge isn't called and doesn't open a patcher for a fragment of refused boxes.
+const NOTHING_BUILT: BridgeReply<"create_fragment"> = {
+	ok: true,
+	objects: [],
+	connected: 0,
+	failed: { objects: [], connections: [] },
+	context: EMPTY_PATCH,
+};
+
+async function createFragment(
+	objects: (BoxSpec & { name: string; x: number | null; y: number | null })[],
+	connections: Connection[],
+): Promise<BridgeReply<"create_fragment">> {
+	// Extra round trip only to place new boxes below what's already there.
+	const live = await liveContext();
+	const placed = layout(objects, connections, originBelow(live.ok ? live.context : EMPTY_PATCH));
+	return callBridge(BRIDGE_INFO, "create_fragment", { objects: placed, connections });
+}
+
+function reference(name: string): RefSummary | null {
+	const xml = findRefpage(name);
+	return xml ? summarizeRefpage(xml) : null;
 }
 
 // ---------- schemas ------------------------------------------------------------
@@ -101,6 +153,14 @@ const CORD = z.object({
 	inlet: PORT,
 });
 const GUIDE_PAGE_CHARS = 8000;
+const bare = (cannot: string) =>
+	`This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge / Chat, or [max_assistant.bridge http] in the patch).`;
+const NO_CONSOLE = bare("read the Max console");
+const NO_AUDIO = bare("measure audio or switch it");
+const CUT_SHORT =
+	"The measurement was cut short: audio was switched, or another client used the meters, before it was over. Measure again.";
+// Max turns audio on or off about 0.1 s after it is asked (Max 9.2): how long set_audio waits for it.
+const AUDIO_SWITCH = { tries: 20, everyMs: 100 } as const;
 
 const READ = { readOnlyHint: true, idempotentHint: true, openWorldHint: false } as const;
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
@@ -111,15 +171,20 @@ const INSTRUCTIONS = `Build and inspect Max/MSP patches in the user's running Ma
 Selection: objects the user selected in Max are listed in get_patch_context → \`selection\`. "this / these / the selected / выделенное" refers to them; build around or modify them.
 
 Workflow
-1. get_patch_context — which patch you edit (\`patch\`), objects, connections (by id), warnings.
+1. get_patch_context — which patch you edit (\`patch\`) and the subpatcher you are in (\`path\`), objects, connections (by id), warnings.
 2. Unknown object → search_objects. How-to / idioms (line~ envelopes, poly~, pattr, MC…) → search_guide + read_guide.
 3. Before using inlets, modes, attributes or arguments → get_object_docs (pass \`item\` for the full text of one message/attribute, e.g. mode lists). get_object_help shows a working example. Never guess.
 4. Build with create_patch_fragment (many boxes + cords in one call; omit x/y for auto-layout below existing objects). Fix with connect/disconnect/delete.
-5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. You can't hear audio: tell the user how to test (e.g. turn on ezdac~).
+5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
+6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
+
+Patches: edits go to the patch window the user focused last; list_patches shows the open ones and select_patch locks edits to one.
+Subpatchers: a box with \`subpatcher: true\` ('p name') is entered with open_subpatcher and left with close_subpatcher; in between every tool works on that level. Create one with the text 'p name'; 'inlet' / 'outlet' objects inside it become its ports.
 
 Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
 Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the literal content ('1 10, 0 500'); comments box:'comment'. Hand-typed message boxes read back with empty text.
-Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live patch doesn't expose port counts, so take them from get_object_docs (connect_objects verifies the cord and reports if Max refused it). Signal objects end with ~; ezdac~/dac~ inlets are left/right.`;
+Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live patch doesn't expose port counts, so take them from get_object_docs. Every patchcord is verified: if Max refused one, the error carries the documented \`ports\` of the two objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
+Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused: ask the user to add them by hand.`;
 
 // ---------- server ---------------------------------------------------------------
 
@@ -133,7 +198,7 @@ function createServer(): McpServer {
 		{
 			title: "Read patch",
 			description:
-				"The live patch being edited: `patch` (window title), objects (id, maxclass, text, rect [x,y,w,h]), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live — see get_object_docs. Call first.",
+				"The live patch being edited: `patch` (window title), `path` (the subpatchers entered, empty at the top level), objects (id, maxclass, text, rect [x,y,w,h], `subpatcher: true` when open_subpatcher can enter it), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live — see get_object_docs. Call first.",
 			inputSchema: z.object({}),
 			annotations: READ,
 		},
@@ -150,7 +215,7 @@ function createServer(): McpServer {
 		},
 		async ({ id }) =>
 			withContext((ctx) => {
-				const p = describePatch(ctx, { rect: true, warnings: false });
+				const p = describePatch(ctx, { path: false, rect: true, warnings: false });
 				const obj = p.objects.find((o) => o.id === id);
 				if (!obj) return fail(`Object "${id}" not found. Ids: ${p.objects.map((o) => o.id).join(", ")}`, null);
 				return json({
@@ -159,6 +224,124 @@ function createServer(): McpServer {
 					outputs: p.connections.filter((c) => c.from === id),
 				});
 			}),
+	);
+
+	server.registerTool(
+		"get_console",
+		{
+			title: "Read Max console",
+			description:
+				"Lines Max printed to its console (the Max window): `kind` (error | message — warnings and plain posts are both `message`), `source` (the object that printed it) and `text`. Returns `next`: pass it as `after` to get only newer lines. Not captured: anything a [v8] object prints, its JavaScript errors included.",
+			inputSchema: z.object({
+				after: z.number().int().nonnegative().default(0).describe("`next` from the previous call; 0 = everything kept"),
+				errors_only: z.boolean().default(false),
+			}),
+			annotations: READ,
+		},
+		async ({ after, errors_only }) => {
+			const reply = await callBridge(BRIDGE_INFO, "get_console", { after });
+			if (!reply.ok) return fail(reply.error, null);
+			const report = consoleReport(reply, errors_only);
+			return report ? json(report) : fail(NO_CONSOLE, null);
+		},
+	);
+
+	// --- audio ---
+
+	server.registerTool(
+		"measure_audio",
+		{
+			title: "Measure audio output",
+			description:
+				"Meter what Max sends to channels 1 and 2 of the audio output for `seconds`: per channel `peak` and `rms` (linear, 1.0 = full scale) with `peak_dbfs` / `rms_dbfs` (null = silence), `dsp` (false: audio is off, nothing measured) and `findings` (audio off, silent, clipping, one channel silent). Level only: it says nothing about pitch or timbre. Never turns audio on — see set_audio.",
+			inputSchema: z.object({ seconds: z.number().min(0.2).max(5).default(1).describe("How long to measure") }),
+			annotations: READ,
+		},
+		async (p) => {
+			// The bridge answers at once: the first call starts the reading, the second reads it.
+			let reply = await callBridge(BRIDGE_INFO, "measure_audio", p);
+			if (reply.ok && reply.dsp) {
+				await sleep(p.seconds * 1000);
+				reply = await callBridge(BRIDGE_INFO, "measure_audio", p);
+				if (reply.ok && reply.dsp && reply.seconds === 0) return fail(CUT_SHORT, null);
+			}
+			if (!reply.ok) return fail(reply.error, null);
+			const report = audioReport(reply);
+			return report ? json(report) : fail(NO_AUDIO, null);
+		},
+	);
+
+	server.registerTool(
+		"set_audio",
+		{
+			title: "Audio on/off",
+			description:
+				"Turn Max's audio (DSP) on or off; returns `dsp`, the state Max is in afterwards. Turning it on makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), check with measure_audio, and turn it off again unless the user wants it on.",
+			inputSchema: z.object({ on: z.boolean() }),
+			annotations: WRITE,
+		},
+		async ({ on }) => {
+			let state = await callBridge(BRIDGE_INFO, "get_audio", {});
+			if (state.ok && state.metering && state.dsp !== on) {
+				const asked = await callBridge(BRIDGE_INFO, "set_audio", { on });
+				if (!asked.ok) return fail(asked.error, null);
+				for (let i = 0; i < AUDIO_SWITCH.tries && state.ok && state.dsp !== on; i++) {
+					await sleep(AUDIO_SWITCH.everyMs);
+					state = await callBridge(BRIDGE_INFO, "get_audio", {});
+				}
+			}
+			if (!state.ok) return fail(state.error, null);
+			return state.metering ? json({ dsp: state.dsp }) : fail(NO_AUDIO, null);
+		},
+	);
+
+	// --- choosing the patch and the level ---
+
+	server.registerTool(
+		"list_patches",
+		{
+			title: "Open patches",
+			description:
+				"Patcher windows open in Max that can be edited: `title`, and `target: true` for the one edits go to. A patch opened while Max was in the background shows up once Max has been in front.",
+			inputSchema: z.object({}),
+			annotations: READ,
+		},
+		async () => patches("list_patches", {}),
+	);
+
+	server.registerTool(
+		"select_patch",
+		{
+			title: "Choose patch",
+			description:
+				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Returns the open patches.",
+			inputSchema: z.object({ title: z.string().nullable().describe("Exact title from list_patches, or null") }),
+			annotations: WRITE,
+		},
+		async (p) => patches("select_patch", p),
+	);
+
+	server.registerTool(
+		"open_subpatcher",
+		{
+			title: "Enter subpatcher",
+			description:
+				"Go into a subpatcher box (`subpatcher: true`) of the current level. Every tool then reads and edits that level until close_subpatcher. Returns the level, as get_patch_context does.",
+			inputSchema: z.object({ id: z.string().describe("Id of the subpatcher box") }),
+			annotations: WRITE,
+		},
+		async (p) => navigate("open_subpatcher", p),
+	);
+
+	server.registerTool(
+		"close_subpatcher",
+		{
+			title: "Leave subpatcher",
+			description: "Go up one level. Returns that level, as get_patch_context does.",
+			inputSchema: z.object({}),
+			annotations: WRITE,
+		},
+		async () => navigate("close_subpatcher", {}),
 	);
 
 	// --- documentation ---
@@ -224,8 +407,8 @@ function createServer(): McpServer {
 			const path = findHelpPatch(name);
 			if (!path) return fail(`No help patch found for "${name}"`, null);
 			try {
-				const raw = JSON.parse(readFileSync(path, "utf-8")) as RawMaxpat;
-				return json({ path, ...describePatch(convertMaxpat(raw), { rect: false, warnings: true }) });
+				const raw: RawMaxpat = JSON.parse(readFileSync(path, "utf-8"));
+				return json({ path, ...describePatch(convertMaxpat(raw), { path: false, rect: false, warnings: true }) });
 			} catch (e) {
 				return fail(`Failed to read ${path}: ${e instanceof Error ? e.message : e}`, null);
 			}
@@ -275,7 +458,7 @@ function createServer(): McpServer {
 		{
 			title: "Build patch fragment",
 			description:
-				"Create several boxes and patchcords in ONE call. Each box has a local `name` (becomes its id, usable in `connections`); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects.",
+				"Create several boxes and patchcords in ONE call. Each box has a local `name` (becomes its id, usable in `connections`); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
 			inputSchema: z.object({
 				objects: z
 					.array(
@@ -293,16 +476,18 @@ function createServer(): McpServer {
 			annotations: WRITE,
 		},
 		async ({ objects, connections }) => {
-			// Extra round trip only to place new boxes below what's already there.
-			const live = await liveContext();
-			const unplaced = objects.map((o) => ({ ...o, box: o.box ?? null, x: o.x ?? null, y: o.y ?? null }));
-			const placed = layout(unplaced, connections, originBelow(live.ok ? live.context : EMPTY_PATCH)).map((o) => ({
-				name: o.name,
-				x: o.x,
-				y: o.y,
-				...toBoxSpec(o.text, o.box),
-			}));
-			return mutate("create_fragment", { objects: placed, connections });
+			const boxes = objects.map((o) => {
+				const box = { name: o.name, x: o.x ?? null, y: o.y ?? null, ...toBoxSpec(o.text, o.box ?? null) };
+				return { box, error: refusal(box) };
+			});
+			const refused = boxes.flatMap(({ box, error }) => (error === null ? [] : [{ name: box.name, error }]));
+			const allowed = boxes.flatMap(({ box, error }) => (error === null ? [box] : []));
+			const reply = allowed.length || connections.length ? await createFragment(allowed, connections) : NOTHING_BUILT;
+			if (!reply.ok) return fail(reply.error, null);
+			const { ports, ...report } = fragmentReport(reply, refused, reference);
+			const body = { ...report, ...(ports ? { ports } : null), ...warningsOf(reply.context) };
+			const failures = report.failed.objects.length + report.failed.connections.length;
+			return failures ? fail(`${failures} item(s) failed — see failed`, body) : json({ ok: true, ...body });
 		},
 	);
 
@@ -323,6 +508,8 @@ function createServer(): McpServer {
 		async ({ text, box = null, x, y, varname = null }) => {
 			const spec = toBoxSpec(text, box);
 			if (spec.box === "object" && spec.atoms.length === 0) return fail("empty text", null);
+			const refused = refusal(spec);
+			if (refused !== null) return fail(refused, null);
 			return mutate("create_object", { ...spec, x, y, varname });
 		},
 	);
@@ -331,11 +518,19 @@ function createServer(): McpServer {
 		"connect_objects",
 		{
 			title: "Connect",
-			description: "Add a patchcord from:outlet → to:inlet (same shape as `connections` in the patch).",
+			description:
+				"Add a patchcord from:outlet → to:inlet (same shape as `connections` in the patch). If Max refuses it, the error lists the documented `ports` of both objects.",
 			inputSchema: CORD,
 			annotations: WRITE,
 		},
-		async (p) => mutate("connect_objects", p),
+		async (cord) => {
+			const reply = await callBridge(BRIDGE_INFO, "connect_objects", cord);
+			if (reply.ok) return json({ ok: true, ...warningsOf(reply.context) });
+			// A failed reply carries no snapshot: read the patch to see whether both ends exist.
+			const live = await liveContext();
+			const ports = live.ok ? portHints([cord], live.context, reference) : null;
+			return fail(reply.error, ports ? { ports } : null);
+		},
 	);
 
 	server.registerTool(
@@ -395,13 +590,13 @@ function createServer(): McpServer {
 			mimeType: "application/json",
 		},
 		async (uri, { name }) => {
-			const xml = findRefpage(String(name));
+			const summary = reference(String(name));
 			return {
 				contents: [
 					{
 						uri: uri.href,
 						mimeType: "application/json",
-						text: JSON.stringify(xml ? summarizeRefpage(xml) : { error: `no reference page for ${name}` }),
+						text: JSON.stringify(summary ?? { error: `no reference page for ${name}` }),
 					},
 				],
 			};

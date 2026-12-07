@@ -1,8 +1,8 @@
-// @bun
 // src/mcp-server.ts
-import { readFileSync as readFileSync4 } from "fs";
-import { dirname, join as join3 } from "path";
-import { fileURLToPath } from "url";
+import { readFileSync as readFileSync4 } from "node:fs";
+import { dirname, join as join3 } from "node:path";
+import { setTimeout as sleep2 } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create = Object.create;
@@ -6895,7 +6895,7 @@ function build$1() {
         if (key in value) {
           ctx.addIssue({
             code: "custom",
-            message: `content is required when the body carries '${key}' \u2014 another result family cannot default into an empty tools/call success`
+            message: `content is required when the body carries '${key}' — another result family cannot default into an empty tools/call success`
           });
           return;
         }
@@ -8490,7 +8490,7 @@ var rev2026Codec = {
     if (rawResultType === undefined)
       return {
         kind: "invalid",
-        error: new SdkError(SdkErrorCode.InvalidResult, `Invalid result for ${method}: missing required resultType \u2014 servers implementing protocol revision 2026-07-28 MUST include it (the absent-means-complete bridge applies only to earlier-revision servers)`, {
+        error: new SdkError(SdkErrorCode.InvalidResult, `Invalid result for ${method}: missing required resultType — servers implementing protocol revision 2026-07-28 MUST include it (the absent-means-complete bridge applies only to earlier-revision servers)`, {
           method,
           violation: "missing-resultType"
         })
@@ -8929,7 +8929,7 @@ var INBOUND_VALIDATION_LADDER = [
     evaluatedAt: "edge",
     codes: [ProtocolErrorCode.InvalidParams],
     conformance: ["server-stateless"],
-    rationale: "A present envelope claim with a malformed envelope \u2014 and a missing envelope on a request whose protocol-version header names a modern revision \u2014 is an invalid-params rejection naming the offending or missing key(s); never a silent fall back to legacy handling. This is the only place an invalid-params rejection maps to HTTP 400."
+    rationale: "A present envelope claim with a malformed envelope — and a missing envelope on a request whose protocol-version header names a modern revision — is an invalid-params rejection naming the offending or missing key(s); never a silent fall back to legacy handling. This is the only place an invalid-params rejection maps to HTTP 400."
   },
   {
     rung: "method-registry",
@@ -8937,7 +8937,7 @@ var INBOUND_VALIDATION_LADDER = [
     evaluatedAt: "dispatch",
     codes: [ProtocolErrorCode.MethodNotFound],
     conformance: ["server-stateless"],
-    rationale: "Method existence outranks parameter validity: a method absent from the negotiated revision\u2019s registry (or with no handler installed) answers method-not-found before params or capabilities are looked at."
+    rationale: "Method existence outranks parameter validity: a method absent from the negotiated revision’s registry (or with no handler installed) answers method-not-found before params or capabilities are looked at."
   },
   {
     rung: "request-params",
@@ -8953,7 +8953,7 @@ var INBOUND_VALIDATION_LADDER = [
     evaluatedAt: "pre-dispatch",
     codes: [HEADER_MISMATCH_ERROR_CODE],
     conformance: ["http-header-validation"],
-    rationale: "SEP-2243 standard `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers \u2014 presence, sentinel decoding, and `Mcp-Name` \u2194 body cross-check \u2014 are validated by the HTTP entry on a modern-classified request after the supported-revision gate and before dispatch. The spec requires `MCP-Protocol-Version` and `Mcp-Method` on every modern *request* POST (`Mcp-Name` only for the methods that mirror `params.name` / `params.uri` / `params.taskId`, see `MCP_NAME_HEADER_SOURCE`) and names them in that order, so a request missing several is answered by the earliest. Notification POSTs are exempt: the presence half runs on requests only, so a modern-enveloped notification is dispatched even with no standard headers at all. The classifier\u2019s own header-mismatch cells (protocol-version, `Mcp-Method` mismatch) stay on the edge `era-classification` rung; this rung carries the entry-layer presence/`Mcp-Name` half \u2014 including the missing `MCP-Protocol-Version` cell, which cannot live on the edge rung without breaking body-primary classification. Evaluated before the capability gate, the factory call, and the `Mcp-Param-*` rung so a request that fails several rungs is answered by the standard-header rung first. The documented order (after method-registry 5 and request-params 6) is NOT the observed precedence: serveModern evaluates this rung immediately after the supported-revision gate, so a request that also fails a dispatch rung is answered here before the dispatch rungs (5\u20136) are consulted."
+    rationale: "SEP-2243 standard `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers — presence, sentinel decoding, and `Mcp-Name` ↔ body cross-check — are validated by the HTTP entry on a modern-classified request after the supported-revision gate and before dispatch. The spec requires `MCP-Protocol-Version` and `Mcp-Method` on every modern *request* POST (`Mcp-Name` only for the methods that mirror `params.name` / `params.uri` / `params.taskId`, see `MCP_NAME_HEADER_SOURCE`) and names them in that order, so a request missing several is answered by the earliest. Notification POSTs are exempt: the presence half runs on requests only, so a modern-enveloped notification is dispatched even with no standard headers at all. The classifier’s own header-mismatch cells (protocol-version, `Mcp-Method` mismatch) stay on the edge `era-classification` rung; this rung carries the entry-layer presence/`Mcp-Name` half — including the missing `MCP-Protocol-Version` cell, which cannot live on the edge rung without breaking body-primary classification. Evaluated before the capability gate, the factory call, and the `Mcp-Param-*` rung so a request that fails several rungs is answered by the standard-header rung first. The documented order (after method-registry 5 and request-params 6) is NOT the observed precedence: serveModern evaluates this rung immediately after the supported-revision gate, so a request that also fails a dispatch rung is answered here before the dispatch rungs (5–6) are consulted."
   },
   {
     rung: "client-capabilities",
@@ -8961,7 +8961,7 @@ var INBOUND_VALIDATION_LADDER = [
     evaluatedAt: "pre-dispatch",
     codes: [ProtocolErrorCode.MissingRequiredClientCapability],
     conformance: ["server-stateless"],
-    rationale: "The capability requirement is checked by the HTTP entry, pre-dispatch, against the validated envelope the classifier produced \u2014 pinning the spec-mandated HTTP 400 independently of how dispatch- and handler-produced errors are mapped. The documented order (after method resolution and params validation) is preserved observably only while the requirement table is empty: once a served method gains a requirement entry, a request that is missing the capability and would also fail a dispatch rung is answered by this gate first, so the entry must consult the method registry before the gate if the documented precedence is to stay observable."
+    rationale: "The capability requirement is checked by the HTTP entry, pre-dispatch, against the validated envelope the classifier produced — pinning the spec-mandated HTTP 400 independently of how dispatch- and handler-produced errors are mapped. The documented order (after method resolution and params validation) is preserved observably only while the requirement table is empty: once a served method gains a requirement entry, a request that is missing the capability and would also fail a dispatch rung is answered by this gate first, so the entry must consult the method registry before the gate if the documented precedence is to stay observable."
   },
   {
     rung: "param-header-validation",
@@ -8969,7 +8969,7 @@ var INBOUND_VALIDATION_LADDER = [
     evaluatedAt: "pre-dispatch",
     codes: [HEADER_MISMATCH_ERROR_CODE],
     conformance: ["http-custom-header-server-validation"],
-    rationale: "SEP-2243 `Mcp-Param-*` headers are validated against the named tool\u2019s `x-mcp-header` declarations and the body `arguments` after the tool registry is known and before dispatch reaches the handler; a missing/disagreeing/malformed header is rejected 400 / -32020 with the same shape as the standard-header cross-checks. The documented order (after method resolution and params validation) is preserved observably only when the body `arguments` would otherwise validate: the check runs pre-dispatch, so a `tools/call` that fails BOTH this rung and a dispatch-time rung (e.g. order-6 `request-params`, -32602) is answered by this gate first with 400 / -32020, not by the earlier-ordered rung."
+    rationale: "SEP-2243 `Mcp-Param-*` headers are validated against the named tool’s `x-mcp-header` declarations and the body `arguments` after the tool registry is known and before dispatch reaches the handler; a missing/disagreeing/malformed header is rejected 400 / -32020 with the same shape as the standard-header cross-checks. The documented order (after method resolution and params validation) is preserved observably only when the body `arguments` would otherwise validate: the check runs pre-dispatch, so a `tools/call` that fails BOTH this rung and a dispatch-time rung (e.g. order-6 `request-params`, -32602) is answered by this gate first with 400 / -32020, not by the earlier-ordered rung."
   }
 ];
 var LADDER_ERROR_HTTP_STATUS = {
@@ -18253,7 +18253,7 @@ var AjvJsonSchemaValidator = class {
 var Ajv = import_ajv.Ajv;
 
 // node_modules/@modelcontextprotocol/server/dist/shimsNode.mjs
-import process3 from "process";
+import process3 from "node:process";
 
 // node_modules/@modelcontextprotocol/server/dist/mcp-DIH4cS6P.mjs
 var COMPLETABLE_SYMBOL = Symbol.for("mcp.completable");
@@ -18486,7 +18486,7 @@ var LegacyInputRequiredShim = class {
           if (embedded.method !== "roots/list" && embedded.params === undefined)
             throw new ProtocolError(ProtocolErrorCode.InternalError, `Handler for ${method} returned an input request '${key}' of kind '${embedded.method}' without params`);
           if (missingClientCapabilities(required, declared) !== undefined)
-            return legacyShimFailure(method, `Cannot request input '${key}' (${embedded.method}): the client on this 2025-era connection did not declare the required capability${declared === undefined ? " (no client capabilities are available on this connection \u2014 per-request legacy serving cannot receive server-to-client requests)" : ""}`);
+            return legacyShimFailure(method, `Cannot request input '${key}' (${embedded.method}): the client on this 2025-era connection did not declare the required capability${declared === undefined ? " (no client capabilities are available on this connection — per-request legacy serving cannot receive server-to-client requests)" : ""}`);
           coerced.push([key, embedded]);
         }
         const roundAbort = linkedRoundAbort(outerSignal);
@@ -18750,7 +18750,7 @@ var Server = class extends Protocol {
       if (error instanceof ProtocolError && error.code === ProtocolErrorCode.UrlElicitationRequired) {
         if (!servedModern)
           throw error;
-        throw new ProtocolError(ProtocolErrorCode.InternalError, `URL elicitation cannot be signalled by throwing UrlElicitationRequiredError on protocol revision ${this._negotiatedProtocolVersion}: return inputRequired({ inputRequests: { \u2026: inputRequired.elicitUrl(...) } }) from the handler instead. The urlElicitationRequired error (-32042) of earlier revisions is not available on this revision.`);
+        throw new ProtocolError(ProtocolErrorCode.InternalError, `URL elicitation cannot be signalled by throwing UrlElicitationRequiredError on protocol revision ${this._negotiatedProtocolVersion}: return inputRequired({ inputRequests: { …: inputRequired.elicitUrl(...) } }) from the handler instead. The urlElicitationRequired error (-32042) of earlier revisions is not available on this revision.`);
       }
       throw error;
     }
@@ -18792,7 +18792,7 @@ var Server = class extends Protocol {
   }
   _assertPushApiInServedEra(method) {
     if (this._servedModernEra())
-      throw new SdkError(SdkErrorCode.MethodNotSupportedByProtocolVersion, `Server-to-client requests are not available on protocol revision ${this._negotiatedProtocolVersion}: '${method}' cannot be sent while serving a request on that revision. Return inputRequired({ ... }) from the handler instead \u2014 the client fulfils the embedded requests and retries the original request (multi round-trip requests).`, {
+      throw new SdkError(SdkErrorCode.MethodNotSupportedByProtocolVersion, `Server-to-client requests are not available on protocol revision ${this._negotiatedProtocolVersion}: '${method}' cannot be sent while serving a request on that revision. Return inputRequired({ ... }) from the handler instead — the client fulfils the embedded requests and retries the original request (multi round-trip requests).`, {
         method,
         era: "2026-07-28"
       });
@@ -20262,6 +20262,34 @@ function serveStdio(factory, options = {}) {
 function toError(value) {
   return value instanceof Error ? value : new Error(String(value));
 }
+// src/audio.ts
+function dbfs(amplitude) {
+  return amplitude > 0 ? Math.round(200 * Math.log10(amplitude)) / 10 : null;
+}
+function findings(dsp, channels) {
+  if (!dsp)
+    return ["Audio is off: nothing was measured. Turn it on with set_audio."];
+  const silent = channels.filter((c) => c.peak === 0);
+  if (silent.length === channels.length)
+    return ["Silent: no signal reached the audio output."];
+  return [
+    ...channels.filter((c) => c.peak >= 1).map((c) => `Clipping: channel ${c.channel} peaks at or above 1.0 (0 dBFS).`),
+    ...silent.map((c) => `Channel ${c.channel} is silent while another is not.`)
+  ];
+}
+function audioReport(result) {
+  if (!result.metering)
+    return null;
+  const channels = result.channels.map((level, i) => ({
+    channel: i + 1,
+    peak: level.peak,
+    rms: level.rms,
+    peak_dbfs: dbfs(level.peak),
+    rms_dbfs: dbfs(level.rms)
+  }));
+  return { dsp: result.dsp, seconds: result.seconds, channels, findings: findings(result.dsp, channels) };
+}
+
 // src/box-spec.ts
 var NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 var PREFIX = /^(message|msg|comment)\b\s*/;
@@ -20284,9 +20312,9 @@ function toBoxSpec(text, box) {
 }
 
 // src/bridge-client.ts
-import { readFileSync } from "fs";
-var NOT_RUNNING = "The Max bridge is not running. Open max_assistant.maxproj in Max (it starts the bridge).";
-async function callBridge(infoPath, type, ...[params]) {
+import { readFileSync } from "node:fs";
+var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge (or Max Assistant Chat).";
+async function callBridge(infoPath, type, params) {
   try {
     const info = JSON.parse(readFileSync(infoPath, "utf-8"));
     const res = await fetch(`http://127.0.0.1:${info.port}/command`, {
@@ -20294,25 +20322,110 @@ async function callBridge(infoPath, type, ...[params]) {
       headers: { "content-type": "application/json", "x-bridge-token": info.token },
       body: JSON.stringify({ type, ...params })
     });
-    return await res.json();
+    const reply = await res.json();
+    return reply;
   } catch {
     return { ok: false, error: NOT_RUNNING };
   }
 }
 
+// src/console.ts
+function consoleReport(result, errorsOnly) {
+  if (!result.capturing)
+    return null;
+  const entries = errorsOnly ? result.entries.filter((e) => e.kind === "error") : result.entries;
+  return { entries, next: result.next };
+}
+
+// src/patch.ts
+function className(b) {
+  if (b.maxclass === "newobj" || b.maxclass === "jbogus") {
+    return b.text.trim().split(/\s+/)[0] || b.maxclass;
+  }
+  return b.maxclass;
+}
+var EMPTY_PATCH = { patch: "", path: [], boxes: [], connections: [] };
+function convertMaxpat(raw) {
+  const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
+  return {
+    patch: "",
+    path: [],
+    boxes: raw.patcher.boxes.map(({ box: b }) => ({
+      id: idOf.get(b.id) ?? b.id,
+      maxclass: b.maxclass,
+      text: b.text ?? "",
+      rect: b.patching_rect,
+      inlets: b.numinlets,
+      outlets: b.numoutlets,
+      selected: false,
+      subpatcher: b.maxclass === "newobj" && b.patcher?.classnamespace === "box"
+    })),
+    connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
+      const from = idOf.get(source[0]);
+      const to = idOf.get(destination[0]);
+      return from && to ? [{ from, outlet: source[1], to, inlet: destination[1] }] : [];
+    })
+  };
+}
+
+// src/port-hints.ts
+var NOTE = "Ports as documented for the object's defaults. Objects whose ports depend on their arguments (pack, route, trigger…) may have more or fewer.";
+function portHints(cords, ctx, reference) {
+  const classOf = new Map(ctx.boxes.map((b) => [b.id, className(b)]));
+  const outlets = {};
+  const inlets = {};
+  for (const cord of cords) {
+    const from = classOf.get(cord.from) ?? null;
+    const to = classOf.get(cord.to) ?? null;
+    if (from === null || to === null)
+      continue;
+    const source = reference(from);
+    const destination = reference(to);
+    if (source)
+      outlets[from] = source.outlets;
+    if (destination)
+      inlets[to] = destination.inlets;
+  }
+  const found = Object.keys(outlets).length + Object.keys(inlets).length;
+  return found ? { outlets, inlets, note: NOTE } : null;
+}
+
+// src/fragment.ts
+function fragmentReport(result, refused, reference) {
+  const created = new Map(result.objects.map((o) => [o.name, o.id]));
+  const idOf = (ref) => created.get(ref) ?? ref;
+  const cords = result.failed.connections.map((c) => ({ ...c, from: idOf(c.from), to: idOf(c.to) }));
+  return {
+    objects: result.objects,
+    connected: result.connected,
+    failed: { objects: [...refused, ...result.failed.objects], connections: result.failed.connections },
+    ports: portHints(cords, result.context, reference)
+  };
+}
+
 // src/guide.ts
-import { Database } from "bun:sqlite";
-import { existsSync } from "fs";
+import { existsSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 var cached2 = null;
 function open(dbPath) {
   if (cached2?.path === dbPath)
     return cached2.db;
   if (!existsSync(dbPath))
     return null;
-  const db = new Database(dbPath, { readonly: true });
+  const db = new DatabaseSync(dbPath, { readOnly: true });
   cached2 = { path: dbPath, db };
   return db;
 }
+function text(row, column) {
+  const value = row[column];
+  return typeof value === "string" ? value : "";
+}
+var toHit = (row) => ({
+  path: text(row, "path"),
+  title: text(row, "title"),
+  description: text(row, "description"),
+  snippet: text(row, "snippet")
+});
 function ftsTerms(query) {
   return query.toLowerCase().replace(/[^a-z0-9~\s]/g, " ").split(/\s+/).filter((t) => t.length > 1).map((t) => t.replace(/~/g, "")).filter(Boolean);
 }
@@ -20324,28 +20437,30 @@ function searchGuide(dbPath, query, limit) {
   if (terms.length === 0)
     return [];
   const sql = `SELECT p.path, p.title, p.description,
-		snippet(pages_fts, '\xAB', '\xBB', '\u2026', 2, 20) AS snippet,
+		snippet(pages_fts, '«', '»', '…', 2, 20) AS snippet,
 		length(offsets(pages_fts)) AS weight
 		FROM pages_fts JOIN pages p ON p.id = pages_fts.docid
 		WHERE pages_fts MATCH ? ORDER BY weight DESC LIMIT ?`;
-  let rows = db.query(sql).all(terms.join(" "), limit);
-  if (rows.length < 3 && terms.length > 1) {
-    const seen = new Set(rows.map((r) => r.path));
-    const more = db.query(sql).all(terms.join(" OR "), limit);
-    rows = rows.concat(more.filter((r) => !seen.has(r.path))).slice(0, limit);
+  const statement = db.prepare(sql);
+  let hits = statement.all(terms.join(" "), limit).map(toHit);
+  if (hits.length < 3 && terms.length > 1) {
+    const seen = new Set(hits.map((h) => h.path));
+    const more = statement.all(terms.join(" OR "), limit).map(toHit);
+    hits = hits.concat(more.filter((h) => !seen.has(h.path))).slice(0, limit);
   }
-  return rows.map(({ weight: _w, ...hit }) => hit);
+  return hits;
 }
 function readGuide(dbPath, path, focus, maxChars) {
   const db = open(dbPath);
   if (!db)
     return null;
-  const row = db.query("SELECT title, path, body FROM pages WHERE path = ?").get(path);
+  const row = db.prepare("SELECT title, path, body FROM pages WHERE path = ?").get(path);
   if (!row)
     return null;
-  const body = row.body ?? "";
+  const page = { title: text(row, "title"), path: text(row, "path") };
+  const body = text(row, "body");
   if (body.length <= maxChars)
-    return { title: row.title, path: row.path, text: body, truncated: false };
+    return { ...page, text: body, truncated: false };
   let start = 0;
   if (focus) {
     const lower = body.toLowerCase();
@@ -20353,7 +20468,7 @@ function readGuide(dbPath, path, focus, maxChars) {
     if (at > 0)
       start = Math.max(0, Math.min(at - maxChars / 4, body.length - maxChars));
   }
-  return { title: row.title, path: row.path, text: body.slice(start, start + maxChars), truncated: true };
+  return { ...page, text: body.slice(start, start + maxChars), truncated: true };
 }
 
 // src/layout.ts
@@ -20397,13 +20512,13 @@ function layout(objects, edges, origin) {
 }
 
 // src/max-docs.ts
-import { existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "fs";
-import { homedir } from "os";
-import { join as join2 } from "path";
+import { existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
+import { homedir } from "node:os";
+import { join as join2 } from "node:path";
 
 // src/object-index.ts
-import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2 } from "fs";
-import { join } from "path";
+import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2 } from "node:fs";
+import { join } from "node:path";
 function decodeEntities(s) {
   return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 }
@@ -20616,36 +20731,7 @@ function findRefpage(name) {
 var objectIndex = null;
 var getIndex = () => objectIndex ??= buildIndex(MAX_REFPAGES);
 
-// src/patch.ts
-var EMPTY_PATCH = { patch: "", boxes: [], connections: [] };
-function convertMaxpat(raw) {
-  const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
-  return {
-    patch: "",
-    boxes: raw.patcher.boxes.map(({ box: b }) => ({
-      id: idOf.get(b.id) ?? b.id,
-      maxclass: b.maxclass,
-      text: b.text ?? "",
-      rect: b.patching_rect,
-      inlets: b.numinlets,
-      outlets: b.numoutlets,
-      selected: false
-    })),
-    connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
-      const from = idOf.get(source[0]);
-      const to = idOf.get(destination[0]);
-      return from && to ? [{ from, outlet: source[1], to, inlet: destination[1] }] : [];
-    })
-  };
-}
-
 // src/patch-checks.ts
-function className(b) {
-  if (b.maxclass === "newobj" || b.maxclass === "jbogus") {
-    return b.text.trim().split(/\s+/)[0] || b.maxclass;
-  }
-  return b.maxclass;
-}
 var isSignal = (b) => className(b).endsWith("~");
 var BREAKS_LOOP = new Set(["tapin~", "tapout~", "delwrite~", "delread~"]);
 var loopCarrier = (b) => b !== null && isSignal(b) && !BREAKS_LOOP.has(className(b));
@@ -20683,9 +20769,30 @@ function checkPatch(ctx) {
     const b = byId.get(id);
     return b ? `${b.id} [${b.text || b.maxclass}]` : id;
   };
-  const loops = signalCycles(ctx).map((cycle) => `Signal feedback loop without a delay: ${[...cycle, cycle[0] ?? ""].map(label).join(" \u2192 ")}. Max will refuse to run it ("infinite recursion"). Remove a patchcord or put tapin~/tapout~ in the loop.`);
+  const loops = signalCycles(ctx).map((cycle) => `Signal feedback loop without a delay: ${[...cycle, cycle[0] ?? ""].map(label).join(" → ")}. Max will refuse to run it ("infinite recursion"). Remove a patchcord or put tapin~/tapout~ in the loop.`);
   const bogus = ctx.boxes.filter((b) => b.maxclass === "jbogus").map((b) => `${label(b.id)} is not a valid Max object (shown with a dashed border). Find the right name with search_objects.`);
   return [...loops, ...bogus];
+}
+
+// src/safety.ts
+var RUNS_CODE = new Set([
+  "js",
+  "jsui",
+  "v8",
+  "v8ui",
+  "v8.codebox",
+  "jstrigger",
+  "node.script",
+  "node.codebox",
+  "mxj",
+  "mxj~",
+  "jit.gl.lua"
+]);
+function refusal(spec) {
+  if (spec.box !== "object")
+    return null;
+  const name = String(spec.atoms[0] ?? "").toLowerCase();
+  return RUNS_CODE.has(name) ? `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.` : null;
 }
 
 // src/mcp-server.ts
@@ -20698,11 +20805,15 @@ var fail = (message, data) => ({
   content: [{ type: "text", text: data ? JSON.stringify({ error: message, ...data }) : message }],
   isError: true
 });
+function warningsOf(ctx) {
+  const warnings = checkPatch(ctx);
+  return warnings.length ? { warnings } : null;
+}
 function describePatch(ctx, show) {
   const selection = ctx.boxes.filter((b) => b.selected).map((b) => b.id);
-  const warnings = show.warnings ? checkPatch(ctx) : [];
   return {
     patch: ctx.patch,
+    ...show.path ? { path: ctx.path } : {},
     objects: ctx.boxes.map((b) => ({
       id: b.id,
       maxclass: b.maxclass,
@@ -20710,30 +20821,52 @@ function describePatch(ctx, show) {
       ...show.rect ? { rect: b.rect } : {},
       ...b.inlets === null ? {} : { inlets: b.inlets },
       ...b.outlets === null ? {} : { outlets: b.outlets },
-      ...b.selected ? { selected: true } : {}
+      ...b.selected ? { selected: true } : {},
+      ...b.subpatcher ? { subpatcher: true } : {}
     })),
     ...selection.length ? { selection } : {},
     connections: ctx.connections,
-    ...warnings.length ? { warnings } : {}
+    ...show.warnings ? warningsOf(ctx) : null
   };
 }
-var FULL = { rect: true, warnings: true };
+var FULL = { path: true, rect: true, warnings: true };
 async function liveContext() {
-  return callBridge(BRIDGE_INFO, "get_context");
+  return callBridge(BRIDGE_INFO, "get_context", {});
 }
 async function withContext(fn) {
   const reply = await liveContext();
   return reply.ok ? fn(reply.context, reply.note) : fail(reply.error, null);
 }
 async function mutate(type, params) {
-  const reply = await callBridge(BRIDGE_INFO, type, ...[params]);
+  const reply = await callBridge(BRIDGE_INFO, type, params);
   if (!reply.ok)
     return fail(reply.error, null);
   const { ok: _ok, context, ...result } = reply;
-  const warnings = checkPatch(context);
-  const body = { ...result, ...warnings.length ? { warnings } : {} };
-  const errors = "errors" in result && Array.isArray(result.errors) ? result.errors : [];
-  return errors.length ? fail(`${errors.length} item(s) failed \u2014 see errors`, body) : json({ ok: true, ...body });
+  return json({ ok: true, ...result, ...warningsOf(context) });
+}
+async function navigate(type, params) {
+  const reply = await callBridge(BRIDGE_INFO, type, params);
+  return reply.ok ? json(describePatch(reply.context, FULL)) : fail(reply.error, null);
+}
+async function patches(type, params) {
+  const reply = await callBridge(BRIDGE_INFO, type, params);
+  return reply.ok ? json({ patches: reply.patches }) : fail(reply.error, null);
+}
+var NOTHING_BUILT = {
+  ok: true,
+  objects: [],
+  connected: 0,
+  failed: { objects: [], connections: [] },
+  context: EMPTY_PATCH
+};
+async function createFragment(objects, connections) {
+  const live = await liveContext();
+  const placed = layout(objects, connections, originBelow(live.ok ? live.context : EMPTY_PATCH));
+  return callBridge(BRIDGE_INFO, "create_fragment", { objects: placed, connections });
+}
+function reference(name) {
+  const xml = findRefpage(name);
+  return xml ? summarizeRefpage(xml) : null;
 }
 var BOX = _enum(["object", "message", "comment"]).optional().describe("object (default) | message (message box; text = content, commas allowed) | comment");
 var PORT = number2().int().nonnegative();
@@ -20744,28 +20877,38 @@ var CORD = object({
   inlet: PORT
 });
 var GUIDE_PAGE_CHARS = 8000;
+var bare = (cannot) => `This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge / Chat, or [max_assistant.bridge http] in the patch).`;
+var NO_CONSOLE = bare("read the Max console");
+var NO_AUDIO = bare("measure audio or switch it");
+var CUT_SHORT = "The measurement was cut short: audio was switched, or another client used the meters, before it was over. Measure again.";
+var AUDIO_SWITCH = { tries: 20, everyMs: 100 };
 var READ = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
 var WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 var DESTROY = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
 var INSTRUCTIONS = `Build and inspect Max/MSP patches in the user's running Max.
 
-Selection: objects the user selected in Max are listed in get_patch_context \u2192 \`selection\`. "this / these / the selected / \u0432\u044B\u0434\u0435\u043B\u0435\u043D\u043D\u043E\u0435" refers to them; build around or modify them.
+Selection: objects the user selected in Max are listed in get_patch_context → \`selection\`. "this / these / the selected / выделенное" refers to them; build around or modify them.
 
 Workflow
-1. get_patch_context \u2014 which patch you edit (\`patch\`), objects, connections (by id), warnings.
-2. Unknown object \u2192 search_objects. How-to / idioms (line~ envelopes, poly~, pattr, MC\u2026) \u2192 search_guide + read_guide.
-3. Before using inlets, modes, attributes or arguments \u2192 get_object_docs (pass \`item\` for the full text of one message/attribute, e.g. mode lists). get_object_help shows a working example. Never guess.
+1. get_patch_context — which patch you edit (\`patch\`) and the subpatcher you are in (\`path\`), objects, connections (by id), warnings.
+2. Unknown object → search_objects. How-to / idioms (line~ envelopes, poly~, pattr, MC…) → search_guide + read_guide.
+3. Before using inlets, modes, attributes or arguments → get_object_docs (pass \`item\` for the full text of one message/attribute, e.g. mode lists). get_object_help shows a working example. Never guess.
 4. Build with create_patch_fragment (many boxes + cords in one call; omit x/y for auto-layout below existing objects). Fix with connect/disconnect/delete.
-5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. You can't hear audio: tell the user how to test (e.g. turn on ezdac~).
+5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
+6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
 
-Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider \u2192 scale.
+Patches: edits go to the patch window the user focused last; list_patches shows the open ones and select_patch locks edits to one.
+Subpatchers: a box with \`subpatcher: true\` ('p name') is entered with open_subpatcher and left with close_subpatcher; in between every tool works on that level. Create one with the text 'p name'; 'inlet' / 'outlet' objects inside it become its ports.
+
+Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
 Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the literal content ('1 10, 0 500'); comments box:'comment'. Hand-typed message boxes read back with empty text.
-Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live patch doesn't expose port counts, so take them from get_object_docs (connect_objects verifies the cord and reports if Max refused it). Signal objects end with ~; ezdac~/dac~ inlets are left/right.`;
+Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live patch doesn't expose port counts, so take them from get_object_docs. Every patchcord is verified: if Max refused one, the error carries the documented \`ports\` of the two objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
+Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused: ask the user to add them by hand.`;
 function createServer() {
   const server = new McpServer({ name: "max-msp", title: "Max/MSP", version: "3.0.0" }, { instructions: INSTRUCTIONS });
   server.registerTool("get_patch_context", {
     title: "Read patch",
-    description: "The live patch being edited: `patch` (window title), objects (id, maxclass, text, rect [x,y,w,h]), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live \u2014 see get_object_docs. Call first.",
+    description: "The live patch being edited: `patch` (window title), `path` (the subpatchers entered, empty at the top level), objects (id, maxclass, text, rect [x,y,w,h], `subpatcher: true` when open_subpatcher can enter it), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live — see get_object_docs. Call first.",
     inputSchema: object({}),
     annotations: READ
   }, async () => withContext((ctx, note) => json({ ...describePatch(ctx, FULL), ...note ? { note } : {} })));
@@ -20775,7 +20918,7 @@ function createServer() {
     inputSchema: object({ id: string2().describe("Object id from get_patch_context") }),
     annotations: READ
   }, async ({ id }) => withContext((ctx) => {
-    const p = describePatch(ctx, { rect: true, warnings: false });
+    const p = describePatch(ctx, { path: false, rect: true, warnings: false });
     const obj = p.objects.find((o) => o.id === id);
     if (!obj)
       return fail(`Object "${id}" not found. Ids: ${p.objects.map((o) => o.id).join(", ")}`, null);
@@ -20785,6 +20928,83 @@ function createServer() {
       outputs: p.connections.filter((c) => c.from === id)
     });
   }));
+  server.registerTool("get_console", {
+    title: "Read Max console",
+    description: "Lines Max printed to its console (the Max window): `kind` (error | message — warnings and plain posts are both `message`), `source` (the object that printed it) and `text`. Returns `next`: pass it as `after` to get only newer lines. Not captured: anything a [v8] object prints, its JavaScript errors included.",
+    inputSchema: object({
+      after: number2().int().nonnegative().default(0).describe("`next` from the previous call; 0 = everything kept"),
+      errors_only: boolean2().default(false)
+    }),
+    annotations: READ
+  }, async ({ after, errors_only }) => {
+    const reply = await callBridge(BRIDGE_INFO, "get_console", { after });
+    if (!reply.ok)
+      return fail(reply.error, null);
+    const report = consoleReport(reply, errors_only);
+    return report ? json(report) : fail(NO_CONSOLE, null);
+  });
+  server.registerTool("measure_audio", {
+    title: "Measure audio output",
+    description: "Meter what Max sends to channels 1 and 2 of the audio output for `seconds`: per channel `peak` and `rms` (linear, 1.0 = full scale) with `peak_dbfs` / `rms_dbfs` (null = silence), `dsp` (false: audio is off, nothing measured) and `findings` (audio off, silent, clipping, one channel silent). Level only: it says nothing about pitch or timbre. Never turns audio on — see set_audio.",
+    inputSchema: object({ seconds: number2().min(0.2).max(5).default(1).describe("How long to measure") }),
+    annotations: READ
+  }, async (p) => {
+    let reply = await callBridge(BRIDGE_INFO, "measure_audio", p);
+    if (reply.ok && reply.dsp) {
+      await sleep2(p.seconds * 1000);
+      reply = await callBridge(BRIDGE_INFO, "measure_audio", p);
+      if (reply.ok && reply.dsp && reply.seconds === 0)
+        return fail(CUT_SHORT, null);
+    }
+    if (!reply.ok)
+      return fail(reply.error, null);
+    const report = audioReport(reply);
+    return report ? json(report) : fail(NO_AUDIO, null);
+  });
+  server.registerTool("set_audio", {
+    title: "Audio on/off",
+    description: "Turn Max's audio (DSP) on or off; returns `dsp`, the state Max is in afterwards. Turning it on makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), check with measure_audio, and turn it off again unless the user wants it on.",
+    inputSchema: object({ on: boolean2() }),
+    annotations: WRITE
+  }, async ({ on }) => {
+    let state = await callBridge(BRIDGE_INFO, "get_audio", {});
+    if (state.ok && state.metering && state.dsp !== on) {
+      const asked = await callBridge(BRIDGE_INFO, "set_audio", { on });
+      if (!asked.ok)
+        return fail(asked.error, null);
+      for (let i = 0;i < AUDIO_SWITCH.tries && state.ok && state.dsp !== on; i++) {
+        await sleep2(AUDIO_SWITCH.everyMs);
+        state = await callBridge(BRIDGE_INFO, "get_audio", {});
+      }
+    }
+    if (!state.ok)
+      return fail(state.error, null);
+    return state.metering ? json({ dsp: state.dsp }) : fail(NO_AUDIO, null);
+  });
+  server.registerTool("list_patches", {
+    title: "Open patches",
+    description: "Patcher windows open in Max that can be edited: `title`, and `target: true` for the one edits go to. A patch opened while Max was in the background shows up once Max has been in front.",
+    inputSchema: object({}),
+    annotations: READ
+  }, async () => patches("list_patches", {}));
+  server.registerTool("select_patch", {
+    title: "Choose patch",
+    description: "Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Returns the open patches.",
+    inputSchema: object({ title: string2().nullable().describe("Exact title from list_patches, or null") }),
+    annotations: WRITE
+  }, async (p) => patches("select_patch", p));
+  server.registerTool("open_subpatcher", {
+    title: "Enter subpatcher",
+    description: "Go into a subpatcher box (`subpatcher: true`) of the current level. Every tool then reads and edits that level until close_subpatcher. Returns the level, as get_patch_context does.",
+    inputSchema: object({ id: string2().describe("Id of the subpatcher box") }),
+    annotations: WRITE
+  }, async (p) => navigate("open_subpatcher", p));
+  server.registerTool("close_subpatcher", {
+    title: "Leave subpatcher",
+    description: "Go up one level. Returns that level, as get_patch_context does.",
+    inputSchema: object({}),
+    annotations: WRITE
+  }, async () => navigate("close_subpatcher", {}));
   server.registerTool("search_objects", {
     title: "Find objects",
     description: "Search all Max/MSP/Jitter objects by what they do ('delay line', 'lowpass filter', 'midi note in'). Returns name, category, digest, tags, related objects.",
@@ -20826,7 +21046,7 @@ function createServer() {
   });
   server.registerTool("get_object_help", {
     title: "Object help patch",
-    description: "The object's help patch (.maxhelp) as objects + connections \u2014 a working usage example.",
+    description: "The object's help patch (.maxhelp) as objects + connections — a working usage example.",
     inputSchema: object({ name: string2().describe("Object name, e.g. 'line~'") }),
     annotations: READ
   }, async ({ name }) => {
@@ -20835,14 +21055,14 @@ function createServer() {
       return fail(`No help patch found for "${name}"`, null);
     try {
       const raw = JSON.parse(readFileSync4(path, "utf-8"));
-      return json({ path, ...describePatch(convertMaxpat(raw), { rect: false, warnings: true }) });
+      return json({ path, ...describePatch(convertMaxpat(raw), { path: false, rect: false, warnings: true }) });
     } catch (e) {
       return fail(`Failed to read ${path}: ${e instanceof Error ? e.message : e}`, null);
     }
   });
   server.registerTool("search_guide", {
     title: "Search User Guide",
-    description: "Full-text search of the Max User Guide shipped with Max (messages, MSP, polyphony, MC, gen, javascript, pattr, presets\u2026). Returns page paths + snippets; then read_guide.",
+    description: "Full-text search of the Max User Guide shipped with Max (messages, MSP, polyphony, MC, gen, javascript, pattr, presets…). Returns page paths + snippets; then read_guide.",
     inputSchema: object({
       query: string2().describe("English keywords, e.g. 'line~ envelope'"),
       limit: number2().int().min(1).max(20).default(8)
@@ -20868,7 +21088,7 @@ function createServer() {
   });
   server.registerTool("create_patch_fragment", {
     title: "Build patch fragment",
-    description: "Create several boxes and patchcords in ONE call. Each box has a local `name` (becomes its id, usable in `connections`); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects.",
+    description: "Create several boxes and patchcords in ONE call. Each box has a local `name` (becomes its id, usable in `connections`); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
     inputSchema: object({
       objects: array(object({
         name: string2().describe("Local name, e.g. 'osc'"),
@@ -20881,15 +21101,19 @@ function createServer() {
     }),
     annotations: WRITE
   }, async ({ objects, connections }) => {
-    const live = await liveContext();
-    const unplaced = objects.map((o) => ({ ...o, box: o.box ?? null, x: o.x ?? null, y: o.y ?? null }));
-    const placed = layout(unplaced, connections, originBelow(live.ok ? live.context : EMPTY_PATCH)).map((o) => ({
-      name: o.name,
-      x: o.x,
-      y: o.y,
-      ...toBoxSpec(o.text, o.box)
-    }));
-    return mutate("create_fragment", { objects: placed, connections });
+    const boxes = objects.map((o) => {
+      const box = { name: o.name, x: o.x ?? null, y: o.y ?? null, ...toBoxSpec(o.text, o.box ?? null) };
+      return { box, error: refusal(box) };
+    });
+    const refused = boxes.flatMap(({ box, error }) => error === null ? [] : [{ name: box.name, error }]);
+    const allowed = boxes.flatMap(({ box, error }) => error === null ? [box] : []);
+    const reply = allowed.length || connections.length ? await createFragment(allowed, connections) : NOTHING_BUILT;
+    if (!reply.ok)
+      return fail(reply.error, null);
+    const { ports, ...report } = fragmentReport(reply, refused, reference);
+    const body = { ...report, ...ports ? { ports } : null, ...warningsOf(reply.context) };
+    const failures = report.failed.objects.length + report.failed.connections.length;
+    return failures ? fail(`${failures} item(s) failed — see failed`, body) : json({ ok: true, ...body });
   });
   server.registerTool("create_object", {
     title: "Create box",
@@ -20899,24 +21123,34 @@ function createServer() {
       box: BOX,
       x: number2(),
       y: number2(),
-      varname: string2().optional().describe("Unique name \u2192 the object's id")
+      varname: string2().optional().describe("Unique name → the object's id")
     }),
     annotations: WRITE
   }, async ({ text, box = null, x, y, varname = null }) => {
     const spec = toBoxSpec(text, box);
     if (spec.box === "object" && spec.atoms.length === 0)
       return fail("empty text", null);
+    const refused = refusal(spec);
+    if (refused !== null)
+      return fail(refused, null);
     return mutate("create_object", { ...spec, x, y, varname });
   });
   server.registerTool("connect_objects", {
     title: "Connect",
-    description: "Add a patchcord from:outlet \u2192 to:inlet (same shape as `connections` in the patch).",
+    description: "Add a patchcord from:outlet → to:inlet (same shape as `connections` in the patch). If Max refuses it, the error lists the documented `ports` of both objects.",
     inputSchema: CORD,
     annotations: WRITE
-  }, async (p) => mutate("connect_objects", p));
+  }, async (cord) => {
+    const reply = await callBridge(BRIDGE_INFO, "connect_objects", cord);
+    if (reply.ok)
+      return json({ ok: true, ...warningsOf(reply.context) });
+    const live = await liveContext();
+    const ports = live.ok ? portHints([cord], live.context, reference) : null;
+    return fail(reply.error, ports ? { ports } : null);
+  });
   server.registerTool("disconnect_objects", {
     title: "Disconnect",
-    description: "Remove the patchcord from:outlet \u2192 to:inlet (objects stay).",
+    description: "Remove the patchcord from:outlet → to:inlet (objects stay).",
     inputSchema: CORD,
     annotations: DESTROY
   }, async (p) => mutate("disconnect_objects", p));
@@ -20945,13 +21179,13 @@ function createServer() {
     description: "Compact reference page of a Max object",
     mimeType: "application/json"
   }, async (uri, { name }) => {
-    const xml = findRefpage(String(name));
+    const summary = reference(String(name));
     return {
       contents: [
         {
           uri: uri.href,
           mimeType: "application/json",
-          text: JSON.stringify(xml ? summarizeRefpage(xml) : { error: `no reference page for ${name}` })
+          text: JSON.stringify(summary ?? { error: `no reference page for ${name}` })
         }
       ]
     };

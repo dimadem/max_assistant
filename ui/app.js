@@ -31,13 +31,19 @@
     sys: "sys>",
     err: "err>"
   };
-  var log = document.getElementById("log");
-  var inp = document.getElementById("inp");
-  var form = document.getElementById("form");
-  var newBtn = document.getElementById("new-chat");
-  var statusEl = document.getElementById("status");
-  var targetEl = document.getElementById("target");
-  var pinBtn = document.getElementById("pin");
+  function element(id, type) {
+    const el = document.getElementById(id);
+    if (!(el instanceof type))
+      throw new Error(`ui/index.html has no ${type.name} #${id}`);
+    return el;
+  }
+  var log = element("log", HTMLElement);
+  var inp = element("inp", HTMLInputElement);
+  var form = element("form", HTMLFormElement);
+  var newBtn = element("new-chat", HTMLButtonElement);
+  var statusEl = element("status", HTMLElement);
+  var targetEl = element("target", HTMLElement);
+  var pinBtn = element("pin", HTMLButtonElement);
   var pinned = false;
   function scrollToBottom() {
     log.scrollTop = log.scrollHeight;

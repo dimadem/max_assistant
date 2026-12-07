@@ -135,13 +135,20 @@ export function searchIndex(index: ObjectEntry[], query: string, limit: number):
 
 // ---------- compact reference page (for get_object_docs) --------------------
 
-interface RefSummary {
+/** An inlet or outlet as its reference page documents it. */
+export interface Port {
+	id: number;
+	type: string;
+	digest: string;
+}
+
+export interface RefSummary {
 	name: string;
 	category: string;
 	digest: string;
 	description: string;
-	inlets: { id: number; type: string; digest: string }[];
-	outlets: { id: number; type: string; digest: string }[];
+	inlets: Port[];
+	outlets: Port[];
 	arguments: { name: string; type: string; optional: boolean; digest: string }[];
 	messages: { name: string; digest: string }[];
 	attributes: { name: string; type: string; digest: string }[];

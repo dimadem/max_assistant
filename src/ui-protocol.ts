@@ -1,6 +1,6 @@
 /**
  * Protocol between the Max-side assistant (Node for Max) and the jweb UI.
- * Imported by both `src/assistant.ts` and `src/ui/app.ts` so the selectors
+ * Imported by both `src/chat.ts` and `src/ui/app.ts` so the selectors
  * stay in one place.
  */
 

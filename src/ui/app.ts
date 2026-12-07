@@ -30,13 +30,20 @@ const ROLES: Record<MessageKind, string> = {
 	err: "err>",
 };
 
-const log = document.getElementById("log") as HTMLElement;
-const inp = document.getElementById("inp") as HTMLInputElement;
-const form = document.getElementById("form") as HTMLFormElement;
-const newBtn = document.getElementById("new-chat") as HTMLButtonElement;
-const statusEl = document.getElementById("status") as HTMLElement;
-const targetEl = document.getElementById("target") as HTMLElement;
-const pinBtn = document.getElementById("pin") as HTMLButtonElement;
+// An element of ui/index.html, checked to be what the code expects.
+function element<T extends HTMLElement>(id: string, type: new () => T): T {
+	const el = document.getElementById(id);
+	if (!(el instanceof type)) throw new Error(`ui/index.html has no ${type.name} #${id}`);
+	return el;
+}
+
+const log = element("log", HTMLElement);
+const inp = element("inp", HTMLInputElement);
+const form = element("form", HTMLFormElement);
+const newBtn = element("new-chat", HTMLButtonElement);
+const statusEl = element("status", HTMLElement);
+const targetEl = element("target", HTMLElement);
+const pinBtn = element("pin", HTMLButtonElement);
 let pinned = false;
 
 function scrollToBottom(): void {
@@ -76,7 +83,7 @@ interface TargetInfo {
 function setTarget(json: string): void {
 	let t: TargetInfo;
 	try {
-		t = JSON.parse(json) as TargetInfo;
+		t = JSON.parse(json);
 	} catch {
 		return;
 	}
