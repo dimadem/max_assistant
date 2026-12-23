@@ -1,6 +1,6 @@
 {
 	"name": "max-assistant",
-	"description": "Max Assistant: Claude reads and builds Max/MSP patches",
+	"description": "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max 9.2+: an MCP server and its bridge in Max.",
 	"owner": {
 		"name": "Dima Dem"
 	},
@@ -8,7 +8,7 @@
 		{
 			"name": "max-assistant",
 			"source": "./",
-			"description": "Read and build Max/MSP patches in your running Max 9.2+"
+			"description": "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max 9.2+: an MCP server and its bridge in Max."
 		}
 	]
 }

@@ -3,7 +3,7 @@
 	"displayname": "Max Assistant",
 	"version": "0.2.0",
 	"author": "Dima Dem",
-	"description": "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max: an MCP server and its bridge on [v8]. The server runs under Node or Bun.",
+	"description": "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max 9.2+: an MCP server and its bridge in Max.",
 	"tags": ["ai", "mcp", "assistant", "scripting"],
 	"website": "https://github.com/dimadem/max_assistant",
 	"homepatcher": "Max Assistant Bridge.maxpat",

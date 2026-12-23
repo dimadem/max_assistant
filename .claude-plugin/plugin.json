@@ -2,7 +2,7 @@
 	"name": "max-assistant",
 	"displayName": "Max Assistant",
 	"version": "0.2.0",
-	"description": "Read and build Max/MSP patches in your running Max 9.2+ (MCP server + setup skill).",
+	"description": "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max 9.2+: an MCP server and its bridge in Max.",
 	"author": {
 		"name": "Dima Dem"
 	},
@@ -15,8 +15,17 @@
 			"command": "node",
 			"args": ["${CLAUDE_PLUGIN_ROOT}/code/mcp-server.js"],
 			"env": {
-				"MAX_BRIDGE_INFO": "${HOME}/Documents/Max 9/Packages/max_assistant/.bridge.json"
+				"MAX_BRIDGE_INFO": "${HOME}/Documents/Max 9/Packages/max_assistant/.bridge.json",
+				"MAX_ALLOW_SCRIPTS": "${user_config.allow_scripts}"
 			}
+		}
+	},
+	"userConfig": {
+		"allow_scripts": {
+			"type": "boolean",
+			"title": "Allow project scripts",
+			"description": "Let Claude add node.script and v8 objects that run script files of the patch's project. These scripts run on your computer with your rights.",
+			"default": false
 		}
 	}
 }

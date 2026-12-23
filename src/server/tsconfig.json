@@ -1,0 +1,12 @@
+{
+	// The server runs under Node: no Bun, no DOM. The version of @types/node is
+	// the oldest Node it supports (22.13). Tests, and what only they use, run
+	// under Bun and are checked by the root tsconfig.json.
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"lib": ["ESNext"],
+		"types": ["node"]
+	},
+	"include": ["."],
+	"exclude": ["**/*.test.ts", "fake-bridge.ts", "test-client.ts"]
+}

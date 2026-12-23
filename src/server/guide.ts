@@ -25,12 +25,12 @@ function open(dbPath: string): DatabaseSync | null {
 }
 
 // A text column of a result row; anything else (NULL, a number, a blob) reads as "".
-function text(row: Record<string, unknown>, column: string): string {
-	const value = row[column];
+function text(row: unknown, column: string): string {
+	const value: unknown = Object(row)[column];
 	return typeof value === "string" ? value : "";
 }
 
-const toHit = (row: Record<string, unknown>): GuideHit => ({
+const toHit = (row: unknown): GuideHit => ({
 	path: text(row, "path"),
 	title: text(row, "title"),
 	description: text(row, "description"),

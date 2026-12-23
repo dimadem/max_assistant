@@ -7,26 +7,31 @@
 	"scripts": {
 		"build": "bun run build:bridge && bun run build:mcp",
 		"build:bridge": "bun build src/bridge/bridge.ts --outfile javascript/max_assistant.bridge.js --format iife --packages external",
-		"build:mcp": "bun build src/server/mcp-server.ts --outfile code/mcp-server.js --target node",
+		"build:mcp": "bun build src/server/mcp-server.ts --outfile code/mcp-server.js --target node && bun run scripts/build-licenses.ts",
 		"build:mcpb": "bun run build:mcp && bun run scripts/build-mcpb.ts",
 		"build:package": "bun run build && bun run scripts/build-package.ts",
 		"mcp": "bun run src/server/mcp-server.ts",
 		"format": "bunx biome format --write",
 		"lint": "bunx biome lint --write",
 		"check": "bunx biome check --write",
+		"check:node": "bun run scripts/check-node.ts",
 		"knip": "bunx knip",
-		"typecheck": "tsc --noEmit && tsc --noEmit -p src/bridge",
-		"audit": "bun run typecheck && bun run check && bun run knip && bun outdated",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p src/bridge && tsc --noEmit -p src/server",
+		"ci": "bun run typecheck && biome check && bun test && bun run knip && bun run build && git diff --exit-code --stat -- code javascript THIRD_PARTY_LICENSES.txt && bun run check:node && bun run scripts/build-package.ts && bun run scripts/build-mcpb.ts",
 		"link:max": "bun run scripts/link-package.ts"
 	},
 	"devDependencies": {
+		"@anthropic-ai/mcpb": "2.1.2",
 		"@biomejs/biome": "2.4.11",
+		"@modelcontextprotocol/server": "^2.3.1",
+		"@types/node": "~22.13.17",
 		"ajv": "8.18.0",
 		"ajv-formats": "3.0.1",
 		"bun-types": "^1.3.13",
 		"content-type": "1.0.5",
 		"knip": "^6.7.0",
-		"typescript": "^6.0.3"
+		"typescript": "^6.0.3",
+		"zod": "^4.3.6"
 	},
 	"knip": {
 		"entry": [
@@ -43,9 +48,5 @@
 			"ajv-formats",
 			"content-type"
 		]
-	},
-	"dependencies": {
-		"@modelcontextprotocol/server": "^2.3.1",
-		"zod": "^4.3.6"
 	}
 }

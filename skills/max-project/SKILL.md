@@ -54,8 +54,9 @@ conventions come first.
   A message can call any global function: set `helper.local = 1` on those not meant for it.
 - node.script is ready for messages once `loadend success` has left its right outlet. Let the script
   ask for its settings when it starts; do not send them from a `loadbang`.
-- Put launch arguments into `@args`, not into a `script start …` message: `restart_script` knows
-  only `@args`.
+- `@args` counts only together with `@autostart 1`. A script started by a message gets the arguments
+  that message carries: `script start 9000 debug`. `restart_script` starts it with those of `@args`,
+  so prefer `@autostart 1 @args …`.
 - Catch expected errors in the script. When it crashes right after each start, Max gives up after
   five restarts, and it stays down until `script start`.
 - Run `node --check` on a script before Max gets it. `max-api` exists only inside Max: keep what you

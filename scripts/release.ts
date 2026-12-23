@@ -1,14 +1,15 @@
 /**
  * What the two archives of a release have in common — the Max package
- * (build-package.ts) and the Claude Desktop extension (build-mcpb.ts): one
- * version, a server that runs under Node, the licenses of what is inlined in it.
+ * (build-package.ts) and the Claude Desktop extension (build-mcpb.ts): one version.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { BRIDGE_VERSION } from "../src/shared/bridge-contract.ts";
 
 export const ROOT = resolve(import.meta.dir, "..");
 export const DIST = join(ROOT, "dist");
+export const SERVER = join(ROOT, "code", "mcp-server.js");
 
 interface Release {
 	name: string;
@@ -17,8 +18,8 @@ interface Release {
 	entryPoint: string;
 }
 
-function fail(message: string): never {
-	console.error(`build: ${message}`);
+export function fail(message: string): never {
+	console.error(message);
 	process.exit(1);
 }
 
@@ -38,7 +39,29 @@ function stringField(record: Record<string, unknown>, key: string, where: string
 	return value;
 }
 
-/** Refuses when the Max package, the extension and the Claude Code plugin are not of one version. */
+/** What git answers; `null` when it fails. */
+function git(...args: string[]): string | null {
+	const { exitCode, stdout } = Bun.spawnSync(["git", ...args], { cwd: ROOT, stderr: "ignore" });
+	return exitCode === 0 ? stdout.toString().trim() : null;
+}
+
+/**
+ * The server refuses a bridge of another version, and Claude Code updates a
+ * plugin only when its version changes: a new BRIDGE_VERSION under the version
+ * of the last release would leave people with two halves that do not match.
+ */
+function checkBridgeVersion(version: string): void {
+	const tag = git("describe", "--tags", "--abbrev=0", "--match", "v*");
+	if (tag !== `v${version}`) return;
+	const contract = git("show", `${tag}:src/shared/bridge-contract.ts`) ?? "";
+	const released = /BRIDGE_VERSION = (\d+)/.exec(contract)?.[1] ?? "unknown";
+	if (released !== String(BRIDGE_VERSION))
+		fail(
+			`BRIDGE_VERSION is ${BRIDGE_VERSION}, in the release ${tag} it was ${released}: raise the version ${version}.`,
+		);
+}
+
+/** Refuses when the Max package, the extension and the Claude Code plugin are not of one version, or not of a new one after a change of BRIDGE_VERSION. */
 export function readRelease(): Release {
 	const info = readJson("package-info.json");
 	const manifest = readJson("manifest.json");
@@ -50,6 +73,7 @@ export function readRelease(): Release {
 		const other = stringField(record, "version", file);
 		if (other !== version) fail(`${file} version ${other} differs from package-info.json version ${version}`);
 	}
+	checkBridgeVersion(version);
 	const server = manifest["server"];
 	if (!isRecord(server)) fail(`manifest.json: "server" is missing`);
 	return {
@@ -57,41 +81,4 @@ export function readRelease(): Release {
 		version,
 		entryPoint: stringField(server, "entry_point", "manifest.json server"),
 	};
-}
-
-/** The text of the built server; refuses one that imports a `bun:` module. */
-export function readServer(path: string): string {
-	const source = readFileSync(path, "utf-8");
-	const bunImport = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']bun(?::[\w-]+)?["']/.exec(source);
-	if (bunImport)
-		fail(`${path} imports a Bun-only module (${bunImport[0]}): it cannot run under Node. Build with --target node.`);
-	return source;
-}
-
-const captured = (text: string, pattern: RegExp): string[] =>
-	[...text.matchAll(pattern)].flatMap(([, group]) => (group ? [group] : []));
-
-/**
- * The license texts of the libraries inlined in the server. Bun names their
- * files in comments; a library may have others inlined in turn (the MCP SDK
- * has ajv), which its own bundler names in `#region` comments. The texts of
- * those are not in the library, so package.json has them as devDependencies.
- */
-export function thirdPartyLicenses(server: string): string {
-	const files = captured(server, /^\s*\/\/ (node_modules\/\S+)$/gm);
-	const vendored = files.flatMap((file) => captured(readFileSync(join(ROOT, file), "utf-8"), /^\/\/#region (\S+)$/gm));
-	const names = new Set(captured([...files, ...vendored].join("\n"), /^.*node_modules\/((?:@[^/]+\/)?[^/]+)\//gm));
-	if (names.size === 0) fail("the server names no library: were its comments removed?");
-	const texts = [...names].sort().map((name) => {
-		const folder = join(ROOT, "node_modules", name);
-		const file = existsSync(folder) ? readdirSync(folder).find((entry) => /^licen[cs]e/i.test(entry)) : null;
-		if (!file) fail(`no license text of ${name}, which is inlined in the server: add it to devDependencies`);
-		return `${name}\n\n${readFileSync(join(folder, file), "utf-8").trim()}\n`;
-	});
-	return ["Libraries contained in the MCP server, and their licenses.\n", ...texts].join(`\n${"=".repeat(80)}\n\n`);
-}
-
-export function run(command: string[], cwd: string): void {
-	const { exitCode } = Bun.spawnSync(command, { cwd, stdout: "inherit", stderr: "inherit" });
-	if (exitCode !== 0) fail(`\`${command.join(" ")}\` exited with ${exitCode}`);
 }

@@ -16,14 +16,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the last release tag: has BRIDGE_VERSION changed since?
       # The Bun version is `packageManager` in package.json: another one may build other files.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.13.0 # the oldest one the server supports (manifest.json)
       - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bunx biome check
-      - run: bun test
-      - run: bunx knip
-      - name: The committed builds match the sources
-        run: bun run build && git diff --exit-code --stat -- code javascript
-      - name: The release archives can be built
-        run: bun run build:package && bun run build:mcpb
+      - run: bun run ci

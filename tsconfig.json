@@ -32,8 +32,8 @@
 		"forceConsistentCasingInFileNames": true,
 		"skipLibCheck": true
 	},
-	// src/bridge runs in Max's [v8] and has its own src/bridge/tsconfig.json
-	// (other globals). Its tests run under Bun and are checked here, together
-	// with the modules they import: those that don't touch Max.
-	"include": ["scripts", "src/shared", "src/server", "src/bridge/**/*.test.ts"]
+	// This one is for what runs under Bun: scripts and tests, with the modules
+	// they import. The bridge (Max's [v8]) and the server (Node) have other
+	// globals, and each a tsconfig.json of its own.
+	"include": ["scripts", "src/**/*.test.ts"]
 }

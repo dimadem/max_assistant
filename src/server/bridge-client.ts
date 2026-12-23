@@ -79,7 +79,7 @@ export function createBridge(infoPath: string, answerMs: number): Bridge {
 					body: JSON.stringify({ type, ...params }),
 					signal: AbortSignal.timeout(answerMs),
 				});
-				return await res.json();
+				return JSON.parse(await res.text());
 			} catch (e) {
 				return failure(lostAnswer(e, answerMs));
 			}
