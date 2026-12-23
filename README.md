@@ -6,7 +6,7 @@ Claude Desktop — read and build patches in a running Max.
 ## Overview
 
 The package adds one patcher to Max's **Extras** menu, **Max Assistant
-Bridge**. It holds one object, `[max_assistant.bridge http standalone]`, which
+Bridge**. It holds one object, `[max_assistant.bridge standalone]`, which
 serves a local HTTP endpoint (Max 9.2's `require("http")` inside v8) and
 executes patch commands against the live patcher.
 
@@ -35,16 +35,17 @@ any MCP client. The rules for using the tools are sent as MCP server
  code/mcp-server.js
         │ HTTP 127.0.0.1 (.bridge.json: port + version; .bridge-token)
         ▼
- [max_assistant.bridge http standalone]   (Extras > Max Assistant Bridge)
+ [max_assistant.bridge standalone]   (Extras > Max Assistant Bridge)
         │
         ▼
  live patcher
 ```
 
 One bridge serves at a time: a bridge that starts closes the server of the one
-before it and writes `.bridge.json`. A bridge embedded in another patch (with
-the `http` argument) therefore takes over when that patch is opened. The Extras
-patcher does not take back by itself: close and reopen it.
+before it and writes `.bridge.json`; one that stops takes its port out of the
+file again. A bridge embedded in another patch therefore takes over when that
+patch is opened, and none serves once it is closed. The Extras patcher does not
+take back by itself: close and reopen it.
 
 Nothing is saved to disk unless `save_patch` is called, and the bridge never
 polls: commands are request/response messages, and the patch is read live
@@ -72,30 +73,32 @@ opening — is several commands, and the MCP server waits in between.
   is locked, or the agent, with `select_patch` or `open_patch`, changes it.
   With Max in front the bridge sees all windows. In the background
   `max.frontpatcher` is null, and Max's window list can only be walked from a
-  window to the back, so the bridge starts from its own and adds the patches it
-  knew before that are still open. A patch opened in the background is usually
-  behind the bridge's window; when it is in front of it, it is missing until
-  the user clicks Max.
+  window to the back, so the bridge starts from its own and from every patch it
+  knew before that is still open. A patch opened in the background is missing,
+  until the user clicks Max, only when its window is in front of all of these.
   After Max starts or the script reloads the bridge follows no patch until a
   patcher window of Max has been in front once or a patch was chosen.
-- Bridge embedded in your patch — `[max_assistant.bridge http]` typed
-  into it, or the Extras patcher loaded in a `bpatcher`: that patch. The box
-  hosting the bridge is hidden from the agent and can't be deleted or
-  connected by it. (A bare `[v8 max_assistant.bridge.js http]` is embedded
-  too, but can't read the console, measure audio or switch it.)
-  `select_patch` is an error here.
+- Bridge embedded in your patch — `[max_assistant.bridge]` typed into it, or
+  the Extras patcher loaded in a `bpatcher`: that patch. The box hosting the
+  bridge is hidden from the agent and can't be deleted or connected by it.
+  `select_patch` is an error here. (A bare `[v8 max_assistant.bridge.js]` is no
+  substitute: in the patch itself it does not serve — nor does the
+  abstraction's own file, opened as a patch — and inside a subpatcher it can't
+  read the console, measure audio or switch it.)
 
 Inside the target the agent works on one level at a time: the patch itself,
 or a subpatcher it entered with `open_subpatcher` (left with
-`close_subpatcher`). Every snapshot says where that is — `path`, the
-subpatcher names from the top. Only `[p name]` boxes can be entered
-(`subpatcher: true`): an abstraction or a bpatcher loads a file, and editing
-one instance would silently differ from the file. The location starts at the
+`close_subpatcher`). Every snapshot, and the answer to every edit, says where
+that is: `patch`, and `path`, the subpatcher names from the top. Only
+`[p name]` boxes can be entered (`subpatcher: true`): an abstraction or a
+bpatcher loads a file, and editing one instance would silently differ from the
+file. The location starts at the
 top level again when the target becomes another patch; when the subpatcher is
 deleted, or is not in the file Max read again, or the target changes while the
-agent is inside, the next edit fails once instead of landing on the wrong level.
-An `obj-<n>` id is never given twice, so an old one finds nothing instead of
-another object.
+agent is inside, the next command that reads or edits the level fails once
+instead of landing on the wrong one.
+An `obj-<n>` id is never given twice, nor when a box of the level is named so,
+so an old one finds nothing instead of another object.
 
 ## Features
 
@@ -116,13 +119,15 @@ another object.
   name Max knows an object by. See [Object names](#object-names).
 - **User Guide search** — `search_guide` / `read_guide` over the guide that
   ships with Max (concepts and idioms, not just single objects).
-- **Message & comment boxes** — content with commas (`1 10, 0 500`) is set
-  via `set` with `,`/`;` as separate atoms (verified in Max 9.2). `boxtext`
-  is empty for message boxes, so the bridge remembers the text it wrote (until
-  Max reads the patch from its file again: it may say something else);
-  hand-typed message boxes show an empty `text`.
-- **Patch editing** — `create_object`, `create_patch_fragment` (many objects
-  + cords in one call, auto-layout), `connect_objects`, `delete_object`.
+- **Boxes as typed** — Max itself reads the text of an object, so `scale 0 127
+  0. 1.`, quotes and attributes mean what they mean when a user types them.
+  The content of a message or a comment stays as it was written, commas, `;` and
+  `$1` included. Only one that starts with `@` goes in as atoms, where `1.`
+  becomes `1`. `boxtext` is empty for message boxes, so the bridge remembers
+  the text it wrote (until Max reads the patch from its file again: it may say
+  something else); hand-typed message boxes show an empty `text`.
+- **Patch editing** — `create_objects` (boxes + cords in one call,
+  auto-layout), `connect_objects`, `disconnect_objects`, `delete_object`.
 - **Port hints** — when Max refuses a patchcord, the error carries the
   documented outlets and inlets of the two objects.
 - **No code objects** — the assistant refuses to create objects that run
@@ -173,10 +178,10 @@ Restart Max. The repository *is* the package — Max uses `extras/`, `patchers/`
 In Max, open **Extras > Max Assistant Bridge** and keep it open. Click the
 patch you want edited, then ask your agent.
 
-The bridge writes its port and version to `.bridge.json` in the package folder;
-the server reads the file named by `MAX_BRIDGE_INFO`, or `../.bridge.json` next
-to `code/` when the variable is not set. The Claude Desktop extension and the
-Claude Code plugin both set it to
+The bridge writes its port and version to `.bridge.json` in the package folder
+(`null` when it stops); the server reads the file named by `MAX_BRIDGE_INFO`, or
+`../.bridge.json` next to `code/` when the variable is not set. The Claude
+Desktop extension and the Claude Code plugin both set it to
 `~/Documents/Max 9/Packages/max_assistant/.bridge.json`, so they need the
 package installed there.
 
@@ -385,7 +390,7 @@ src/                    by where the code runs
       files.ts          get_project_files, open / save / reload_patch, restart_script
       docs.ts           search_objects, get_object_docs / _help, search_guide, read_guide
       editing.ts        create / connect / disconnect / delete: box specs, refused objects
-                        (they run code), auto-layout, fragment answer, port hints
+                        (they run code), answers, port hints
       console.ts        get_console: bridge console log → tool answer
       audio.ts          measure_audio (meter readings → dBFS, findings), set_audio
   bridge/               the script in Max's [v8] (own tsconfig.json: no DOM, no Node)
@@ -396,14 +401,15 @@ src/                    by where the code runs
     request.ts          HTTP request check, command JSON → type + params
     http.ts             HTTP transport: server, .bridge.json, reading .bridge-token
     host.ts             where the [v8] sits: embedded / standalone, the hosting box, the bridge hosts
-    entry.ts            reading a patch, telling patches apart, whether one is still open
-    shared.ts           the Global all bridges share
+    entry.ts            reading a patch, when two are the same (===), whether one is still open
+    shared.ts           the Global all bridges share: data, no patcher and no box
     target.ts           the patch to edit: focus tracking, lock, the patch the bridge opens, closing
     location.ts         the level inside the target (subpatchers)
     ids.ts              stable `obj-<n>` ids
-    box.ts              a box's identity and rectangle
+    box.ts              what a box looked like, to find it in a file read again; its rectangle
     snapshot.ts         live patch → PatchContext, id → object
-    mutations.ts        create / connect / disconnect / delete / fragment
+    mutations.ts        create / connect / disconnect / delete
+    layout.ts           where new boxes go
     navigation.ts       get_context, list_patches, select_patch, open / close_subpatcher
     contents.ts         the patcher files and script boxes of a patch, what is unsaved
     files.ts            get_files, open / save / close_patch
@@ -413,6 +419,7 @@ src/                    by where the code runs
     console-log.ts      the console log: numbering, errors, cursor
     audio.ts            audio: the `audio_*` messages, measure / get / set_audio
     audio-window.ts     the time window of a measurement
+    fake-max.ts         test-only: a Max that runs the built script, for the tests
 scripts/
   link-package.ts       symlink the repo into Max's Packages folder
   build-package.ts      pack the Max package into dist/
@@ -424,7 +431,7 @@ code/
 javascript/
   max_assistant.bridge.js  build artifact — loaded by [v8] (Max finds it by name on its search path)
 patchers/
-  max_assistant.bridge.maxpat  the bridge abstraction: [v8 max_assistant.bridge.js #1 #2] + console tap + audio meters
+  max_assistant.bridge.maxpat  the bridge abstraction: [v8 max_assistant.bridge.js #1] + console tap + audio meters
 extras/                 the patcher listed in Max's Extras menu
 package-info.json       Max Package manifest
 manifest.json           MCP Bundle manifest (Claude Desktop extension)
@@ -478,8 +485,7 @@ repeats it.
 | `get_object_docs(name, item?)` | read-only | compact reference (inlets, outlets, args, messages, attributes as one-liners, ~10× smaller than the XML); `item` → full text of one message/attribute (e.g. `filtergraph~` `mode` list) |
 | `get_object_help(name, tab?)` | read-only | one tab of the help patch as objects + connections, its name in `tab`, all of them in `tabs`; without `tab` the first one with patchcords |
 | `search_guide(query, limit?)` / `read_guide(path, focus?)` | read-only | Max User Guide (FTS4); the search answers `{results: [{path, title, description, snippet}]}`, like `search_objects` |
-| `create_patch_fragment(objects, connections)` | write | many boxes + cords, auto-layout; `box`: object / message / comment. Items that fail don't stop the rest: `failed: { objects: [{name, error}], connections: [{from, outlet, to, inlet, error}] }` |
-| `create_object(text, x, y, box?)` | write | one box |
+| `create_objects(objects?, connections?)` | write | boxes `{text, box?, name?, x?, y?}` + cords; `box`: object / message / comment; without `x`/`y` auto-layout. Answers `objects [{name, id}]`, `connected` and, as every edit does, the `patch` and `path` it went to. Items that fail don't stop the rest: `failed: { objects: [{name, error}], connections: [{from, outlet, to, inlet, error}] }` |
 | `connect_objects(from, outlet, to, inlet)` | write | add a patchcord (same shape as `connections`) |
 | `disconnect_objects` | destructive | remove a patchcord |
 | `delete_object` | destructive | remove a box |
@@ -488,7 +494,7 @@ Connections are not checked up front: `[v8]` can't read port counts, and the
 reference pages are wrong for objects whose ports depend on their arguments
 (`pack`, `route`, `trigger`). Max is asked to connect and the bridge verifies
 the cord. When a cord is refused and both objects exist, the error of
-`connect_objects` / `create_patch_fragment` carries `ports`: `outlets` of the
+`connect_objects` / `create_objects` carries `ports`: `outlets` of the
 source class and `inlets` of the destination class (`id`, `type`, `digest`
 from the reference page) and a `note` that these are the documented defaults.
 
@@ -537,8 +543,8 @@ out.
   without asking and prints "unsaved changes can be restored by using Undo
   Revert". So the agent is told to check `unsaved` *before* it writes a
   `.maxpat`. What the agent itself builds counts: the bridge marks the patch as
-  modified after each of its edits, so Max also asks before the user closes the
-  window.
+  modified when an edit changed something, so Max also asks before the user
+  closes the window.
 - **`unsaved` is also true without an edit.** When the script of a node.script
   box changes on disk, Max marks the patcher that holds the box as modified; so
   it does for a v8 with `autowatch = 1`, not for js and jsui. `@watch 0` does
@@ -644,9 +650,9 @@ The model acts on text it did not write (a patch, the console, a guide page),
 so the MCP server refuses to create object boxes that run arbitrary code
 inside Max (`src/server/tools/editing.ts`): `js`, `jsui`, `v8`, `v8ui`, `v8.codebox`,
 `jstrigger` (JavaScript), `node.script`, `node.codebox` (a Node.js process),
-`mxj`, `mxj~` (Java) and `jit.gl.lua` (Lua). `create_object` fails;
-`create_patch_fragment` fails that box only. The error asks the user to add
-the object by hand.
+`mxj`, `mxj~` (Java), `jit.gl.lua` (Lua), and `newobj`, whose `@text` can name
+any of these. `create_objects` fails that box only. The error asks the user to
+add the object by hand.
 
 **With `MAX_ALLOW_SCRIPTS`** ([Script boxes](#script-boxes)) `node.script` and
 `v8` are created too, the others are not
@@ -735,8 +741,8 @@ Not covered in either case:
   and no `types`, so the DOM, Node and Bun do not exist there and Max's
   globals (`File`, `post`, `max`…) do. The bridge's tests run under Bun and
   are checked by the root `tsconfig.json`, with the modules they import —
-  those that do not touch Max. `target.test.ts` and `http.test.ts` run the
-  others in a fake Max. `bun run typecheck` runs both.
+  those that do not touch Max. The others are tested as the built script, in a
+  fake Max (`fake-max.ts`). `bun run typecheck` runs both.
 - **The bridge is compiled against the contract**: its command table
   (`src/bridge/commands.ts`) is typed by `BridgeCommands`, so a command, a
   param or a result the contract changes fails `tsc` until the bridge follows.

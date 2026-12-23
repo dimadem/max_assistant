@@ -29,10 +29,10 @@ this order:
 1. Max is running and **Extras > Max Assistant Bridge** is open.
 2. The Extras menu has that entry at all. If not, the package is not installed
    or Max was not restarted after installing it.
-3. No other bridge took the connection over. `.bridge.json` belongs to the
-   bridge that started last — for example one embedded in another open patch
-   (`[max_assistant.bridge http]`) — and nothing answers once that one is
-   closed. Close and reopen **Max Assistant Bridge** to make it the last.
+3. No other bridge took the connection over. The bridge that started last
+   serves — for example one embedded in another patch
+   (`[max_assistant.bridge]`) — and none does once that one is closed. Close
+   and reopen **Max Assistant Bridge** to make it the last.
 
 Then call the tool again. The documentation tools (object search, reference,
 help patches, User Guide) read Max's own files and keep working without the

@@ -45,7 +45,7 @@
 						215.0,
 						22.0
 					],
-					"text": "max_assistant.bridge http standalone",
+					"text": "max_assistant.bridge standalone",
 					"varname": "bridge"
 				}
 			}

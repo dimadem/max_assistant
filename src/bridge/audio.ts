@@ -51,9 +51,8 @@ function bang(objs: Maxobj[]): void {
 	for (const obj of objs) obj.message("bang");
 }
 
-// Asks [dspstate~] for its report. Max calls this when the abstraction has
-// loaded — only then are the meters connected; a reloaded script calls it itself.
-export function loadbang(): void {
+// Asks [dspstate~] for its report.
+export function askAudioState(): void {
 	bang(taps("dspstate~"));
 }
 

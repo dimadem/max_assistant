@@ -2,51 +2,28 @@ import { describe, expect, test } from "bun:test";
 import type { BridgeCommands } from "../../shared/bridge-contract.ts";
 import type { Box, PatchContext } from "../../shared/patch.ts";
 import type { RefSummary } from "../object-index.ts";
-import { fragmentReport, layout, originBelow, portHints, refusal, toAtoms, toBoxSpec } from "./editing.ts";
-
-describe("toAtoms", () => {
-	test("numbers become numbers, words stay symbols", () => {
-		expect(toAtoms("prepend 1.5 abc -2 .5 1e3", false)).toEqual(["prepend", 1.5, "abc", -2, 0.5, 1000]);
-	});
-	test("number-like symbols stay symbols", () => {
-		expect(toAtoms("foo 0x10 inf 1.2.3", false)).toEqual(["foo", "0x10", "inf", "1.2.3"]);
-	});
-	test("whitespace collapses; empty → []", () => {
-		expect(toAtoms("   cycle~    440 ", false)).toEqual(["cycle~", 440]);
-		expect(toAtoms("   ", false)).toEqual([]);
-	});
-	test("control characters separate like spaces", () => {
-		expect(toAtoms("v8\0x \x01js", false)).toEqual(["v8", "x", "js"]);
-	});
-	test("commas and semicolons are separate atoms only on request", () => {
-		expect(toAtoms("1 10, 0 500;", true)).toEqual([1, 10, ",", 0, 500, ";"]);
-		expect(toAtoms("1 10, 0", false)).toEqual([1, "10,", 0]);
-	});
-});
+import { creationReport, portHints, refusal, toBoxSpec } from "./editing.ts";
 
 describe("toBoxSpec", () => {
-	test("plain object text", () => {
-		expect(toBoxSpec("cycle~ 440", null)).toEqual({ box: "object", atoms: ["cycle~", 440], text: "cycle~ 440" });
+	test("the text of an object stays as it was typed", () => {
+		for (const text of ["cycle~ 440", "scale 0 127 0. 1.", 'buffer~ b "my file.wav"', "print a, b"])
+			expect(toBoxSpec(text, null)).toEqual({ box: "object", text });
 	});
-	test("explicit message box splits commas into atoms", () => {
-		expect(toBoxSpec("1 10, 0 500", "message")).toEqual({
-			box: "message",
-			atoms: [1, 10, ",", 0, 500],
-			text: "1 10, 0 500",
-		});
+	test("what is no plain space becomes one in an object: a NUL would end the name for Max alone", () => {
+		expect(toBoxSpec("  v8\0x\ty\u00a0z\n", null)).toEqual({ box: "object", text: "v8 x y z" });
 	});
-	test("'message …' prefix implies a message box", () => {
-		expect(toBoxSpec("message 1 10, 0 500", null)).toMatchObject({ box: "message", text: "1 10, 0 500" });
+	test("a message or a comment is what is in the box", () => {
+		expect(toBoxSpec("1 10, 0 500", "message")).toEqual({ box: "message", text: "1 10, 0 500" });
+		expect(toBoxSpec("two\nlines", "comment")).toEqual({ box: "comment", text: "two\nlines" });
+		expect(toBoxSpec("", "message")).toEqual({ box: "message", text: "" });
 	});
-	test("comment box", () => {
-		expect(toBoxSpec("comment volume", null)).toMatchObject({ box: "comment", text: "volume" });
-		expect(toBoxSpec("press to play", "comment")).toMatchObject({ box: "comment", text: "press to play" });
+	test("a 'message …' or 'comment …' prefix implies the kind of box", () => {
+		expect(toBoxSpec("message 1 10, 0 500", null)).toEqual({ box: "message", text: "1 10, 0 500" });
+		expect(toBoxSpec("comment volume", null)).toEqual({ box: "comment", text: "volume" });
 	});
-	test("explicit box + redundant prefix", () => {
-		expect(toBoxSpec("message bang", "message")).toMatchObject({ box: "message", atoms: ["bang"] });
-	});
-	test("explicit comment keeps a leading 'message' word", () => {
-		expect(toBoxSpec("message rate", "comment")).toMatchObject({ box: "comment", text: "message rate" });
+	test("a redundant prefix is dropped, another word is not", () => {
+		expect(toBoxSpec("message bang", "message")).toEqual({ box: "message", text: "bang" });
+		expect(toBoxSpec("message rate", "comment")).toEqual({ box: "comment", text: "message rate" });
 	});
 });
 
@@ -66,6 +43,7 @@ describe("refusal", () => {
 			"mxj net.Evil",
 			"mxj~ Evil",
 			"jit.gl.lua",
+			'newobj @text "js evil.js"',
 		]) {
 			expect(refused(text)).toContain("add this object to the patch by hand");
 		}
@@ -73,6 +51,8 @@ describe("refusal", () => {
 
 	test("names the refused class and ignores letter case", () => {
 		expect(refused("  JS evil.js")).toStartWith('"js" runs code inside Max');
+		expect(refused("jſ evil.js")).toStartWith('"js" runs code inside Max');
+		expect(refused("node.ſcript evil.js")).toStartWith('"node.script" runs code inside Max');
 	});
 
 	test("sees the class through quotes, escapes, punctuation and control characters", () => {
@@ -80,6 +60,12 @@ describe("refusal", () => {
 			'"js" evil.js',
 			'"node.script evil.js"',
 			"node\\.script evil.js",
+			"\\js evil.js",
+			"js\\ evil.js",
+			'no"de.scr"ipt evil.js',
+			'"v8"evil.js',
+			'" js" evil.js',
+			'"" js evil.js',
 			"js, evil.js",
 			"v8;x",
 			"mxj\0x",
@@ -88,7 +74,15 @@ describe("refusal", () => {
 	});
 
 	test("lets ordinary objects through, also ones that merely start alike", () => {
-		for (const text of ["cycle~ 440", "jit.gl.gridshape", "v8x", "node.scriptx", "route js v8"]) {
+		for (const text of [
+			"cycle~ 440",
+			"jit.gl.gridshape",
+			"v8x",
+			"node.scriptx",
+			"route js v8",
+			'print "js x"',
+			"newobject",
+		]) {
 			expect(refused(text)).toBeNull();
 		}
 	});
@@ -97,59 +91,6 @@ describe("refusal", () => {
 		expect(refusal(toBoxSpec("v8 evil.js", "message"))).toBeNull();
 		expect(refusal(toBoxSpec("js", "comment"))).toBeNull();
 		expect(refused("message js")).toBeNull();
-	});
-});
-
-describe("layout", () => {
-	const box = (id: string, text: string, maxclass = "newobj"): Box => ({
-		id,
-		maxclass,
-		text,
-		rect: [0, 0, 60, 22],
-		inlets: 2,
-		outlets: 1,
-		selected: false,
-		subpatcher: false,
-	});
-	const free = (name: string) => ({ name, x: null, y: null });
-	const patch = (boxes: Box[], connections: PatchContext["connections"]): PatchContext => ({
-		patch: "",
-		path: [],
-		boxes,
-		connections,
-	});
-
-	test("rows follow signal flow, columns within a row", () => {
-		const out = layout(
-			[free("osc"), free("lfo"), free("mul"), free("dac")],
-			[
-				{ from: "osc", to: "mul" },
-				{ from: "lfo", to: "mul" },
-				{ from: "mul", to: "dac" },
-			],
-			{ x: 40, y: 100 },
-		);
-		const at = Object.fromEntries(out.map((o) => [o.name, [o.x, o.y]]));
-		expect(at).toEqual({ osc: [40, 100], lfo: [190, 100], mul: [40, 150], dac: [40, 200] });
-	});
-
-	test("keeps explicit coordinates and survives cycles", () => {
-		const out = layout(
-			[{ name: "a", x: 5, y: 6 }, free("b")],
-			[
-				{ from: "a", to: "b" },
-				{ from: "b", to: "a" },
-			],
-			{ x: 0, y: 0 },
-		);
-		expect(out[0]).toMatchObject({ x: 5, y: 6 });
-		expect(out[1]?.y).toBeGreaterThanOrEqual(0);
-	});
-
-	test("origin goes below existing objects", () => {
-		const ctx = patch([{ ...box("a", "x"), rect: [100, 50, 60, 22] }], []);
-		expect(originBelow(ctx)).toEqual({ x: 100, y: 112 });
-		expect(originBelow(patch([], []))).toEqual({ x: 40, y: 40 });
 	});
 });
 
@@ -226,7 +167,7 @@ describe("portHints", () => {
 	});
 });
 
-describe("fragmentReport", () => {
+describe("creationReport", () => {
 	const box = (id: string, text: string): Box => ({
 		id,
 		maxclass: "newobj",
@@ -255,7 +196,7 @@ describe("fragmentReport", () => {
 			: null;
 
 	// "osc" was renamed by the bridge (the name was taken), "gain" already existed.
-	const result: BridgeCommands["create_fragment"]["result"] = {
+	const result: BridgeCommands["create_objects"]["result"] = {
 		objects: [{ name: "osc", id: "osc_2" }],
 		connected: 1,
 		failed: {
@@ -275,7 +216,7 @@ describe("fragmentReport", () => {
 
 	test("lists refused boxes with the bridge's failures and hints the refused cord by its real id", () => {
 		const refused = [{ name: "code", error: "refused" }];
-		expect(fragmentReport(result, refused, reference)).toEqual({
+		expect(creationReport(result, refused, reference)).toEqual({
 			objects: result.objects,
 			connected: 1,
 			failed: { objects: [...refused, ...result.failed.objects], connections: result.failed.connections },
@@ -285,6 +226,6 @@ describe("fragmentReport", () => {
 
 	test("nothing failed → empty lists, no hints", () => {
 		const clean = { ...result, failed: { objects: [], connections: [] } };
-		expect(fragmentReport(clean, [], reference)).toMatchObject({ failed: clean.failed, ports: null });
+		expect(creationReport(clean, [], reference)).toMatchObject({ failed: clean.failed, ports: null });
 	});
 });

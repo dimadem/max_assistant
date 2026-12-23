@@ -1,34 +1,19 @@
 import { expect, test } from "bun:test";
-import { type BoxIdentity, sameObj, xywh } from "./box.ts";
+import { type BoxRecord, fits, xywh } from "./box.ts";
 
-const step: BoxIdentity = { varname: "", maxclass: "jpatcher", rect: [30, 90, 130, 112] };
+const record: BoxRecord = { varname: "", maxclass: "jpatcher", rect: [30, 90, 130, 112] };
 
-test("a remembered subpatcher box is found again by class and rectangle", () => {
-	const boxes: BoxIdentity[] = [
-		{ varname: "osc", maxclass: "cycle~", rect: [30, 90, 130, 112] },
-		{ varname: "", maxclass: "jpatcher", rect: [30, 150, 130, 172] },
-		{ varname: "", maxclass: "jpatcher", rect: [30, 90, 130, 112] },
-	];
-	expect(boxes.findIndex((box) => sameObj(box, step))).toBe(2);
+test("a box without a name fits by class and rectangle", () => {
+	expect(fits({ ...record }, record)).toBe(true);
+	expect(fits({ ...record, varname: "named since" }, record)).toBe(true);
+	expect(fits({ ...record, rect: [30, 91, 130, 113] }, record)).toBe(false);
+	expect(fits({ ...record, maxclass: "newobj" }, record)).toBe(false);
 });
 
-test("a name decides before class and rectangle: a named box is found after it was moved", () => {
-	const named: BoxIdentity = { ...step, varname: "voice" };
-	expect(sameObj({ varname: "voice", maxclass: "jpatcher", rect: [300, 300, 400, 322] }, named)).toBe(true);
-});
-
-test("boxes without a name at different places are different boxes", () => {
-	expect(sameObj({ ...step, rect: [30, 91, 130, 113] }, step)).toBe(false);
-	expect(sameObj({ ...step, maxclass: "newobj" }, step)).toBe(false);
-});
-
-test("two unnamed boxes of one class on the same spot cannot be told apart", () => {
-	expect(sameObj({ ...step }, step)).toBe(true);
-});
-
-test("nothing is the same as no box", () => {
-	expect(sameObj(step, null)).toBe(false);
-	expect(sameObj(null, null)).toBe(false);
+test("a box with a name fits by the name alone", () => {
+	const named: BoxRecord = { ...record, varname: "voice" };
+	expect(fits({ ...named, rect: [300, 300, 400, 322] }, named)).toBe(true);
+	expect(fits(record, named)).toBe(false);
 });
 
 test("xywh turns Max's edges into position and size, to two decimals", () => {

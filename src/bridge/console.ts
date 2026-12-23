@@ -19,8 +19,7 @@
  * `bang`, `set`, `triggers` as names), which costs those lines or their text.
  */
 
-import type { Atom } from "../shared/bridge-contract.ts";
-import { createConsoleLog } from "./console-log.ts";
+import { type Atom, createConsoleLog } from "./console-log.ts";
 import type { Handlers } from "./handler.ts";
 import { taps } from "./taps.ts";
 

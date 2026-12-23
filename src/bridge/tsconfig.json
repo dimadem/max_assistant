@@ -1,7 +1,7 @@
 {
 	// The bridge runs in Max's [v8]: no DOM, no Node, no Bun. Same strictness
 	// as the rest of the project; the only globals are ECMAScript's and Max's
-	// (max.d.ts). Tests of the modules that don't touch Max run under Bun and
+	// (max.d.ts). Tests, and the Max they run the script in, run under Bun and
 	// are checked by the root tsconfig.json.
 	"extends": "../../tsconfig.json",
 	"compilerOptions": {
@@ -9,5 +9,5 @@
 		"types": []
 	},
 	"include": ["."],
-	"exclude": ["**/*.test.ts"]
+	"exclude": ["**/*.test.ts", "fake-max.ts"]
 }

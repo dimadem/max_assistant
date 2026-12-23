@@ -9,11 +9,11 @@
  *   recently focused OTHER patcher window (target.ts).
  */
 
-import { isOpen, samePatcher } from "./entry.ts";
-import { shared } from "./shared.ts";
+import { type Patch, read } from "./entry.ts";
+import { BRIDGE_ID, type HostRecord, shared } from "./shared.ts";
 
-// Arguments are matched by name: the abstraction passes them on as `#1 #2`, and
-// what an unfilled `#n` turns into is not documented.
+// The argument is matched by name: the abstraction passes it on as `#1`, and
+// what an unfilled `#1` turns into is not documented.
 const STANDALONE = jsarguments.indexOf("standalone") > 0;
 
 // Climbs by `box`, not `parentpatcher`: a window made with `new Patcher` has
@@ -30,15 +30,14 @@ export function ownTop(): Patcher {
 
 // The [v8]'s patcher is the abstraction and its parent the patch the abstraction
 // was typed into. Only when that patch is a window of its own is the bridge
-// standalone: the Extras patcher hosted in a bpatcher is embedded there, and so
-// is a bare [v8].
+// standalone: the Extras patcher hosted in a bpatcher is embedded there.
 export function isStandalone(): boolean {
 	const host = globalThis.patcher.parentpatcher;
 	return STANDALONE && !!host && !host.parentpatcher;
 }
 
 // Embedded only: the box of the edited patch that holds the bridge — the
-// abstraction, the bpatcher around it, or a bare [v8].
+// abstraction, or the bpatcher or subpatcher it is in.
 export function hostBox(): Maxobj | null {
 	if (isStandalone()) return null;
 	let box = globalThis.box;
@@ -46,25 +45,21 @@ export function hostBox(): Maxobj | null {
 	return box;
 }
 
-// Every bridge registers the patch that hosts it in the shared Global, so that
-// no bridge takes the host of another (the Extras patcher, a patch with an
-// embedded bridge) for the user's patch.
-let ownHost: Patcher | null = null;
+const otherHosts = (): HostRecord[] => (shared.hosts ?? []).filter((host) => host.bridge !== BRIDGE_ID);
 
-export function bridgeHosts(): Patcher[] {
-	const hosts = (shared.hosts ?? []).filter(isOpen); // without a bridge that went without notifydeleted
-	if (!ownHost) {
-		ownHost = ownTop();
-		hosts.push(ownHost);
-	}
-	shared.hosts = hosts;
-	return hosts;
-}
-
-export function isHost(p: Patcher, hosts: Patcher[]): boolean {
-	return hosts.some((host) => samePatcher(p, host));
+// Every bridge tells the others which patch hosts it, so that none takes the
+// host of another (the Extras patcher, a patch with an embedded bridge) for
+// the user's patch. Again and again: the patch may be saved under a new name.
+export function registerHost(): void {
+	const { title, path } = read(ownTop());
+	shared.hosts = [...otherHosts(), { bridge: BRIDGE_ID, title, path }];
 }
 
 export function leaveHosts(): void {
-	shared.hosts = (shared.hosts ?? []).filter((host) => host !== ownHost);
+	shared.hosts = otherHosts();
+}
+
+/** Whether a bridge sits in this patch: this one, or another, known by the file of its patch or, when it has none, by the title. */
+export function isHost({ p, title, path }: Patch): boolean {
+	return p === ownTop() || otherHosts().some((host) => host.path === path && (path !== "" || host.title === title));
 }

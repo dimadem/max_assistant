@@ -11,9 +11,9 @@
  */
 
 import type { BridgeCommands } from "../shared/bridge-contract.ts";
-import { isOpen, isSame, type Patch, type PatchIdentity, read } from "./entry.ts";
+import { isOpen, type Patch, type PatchIdentity, read } from "./entry.ts";
 import type { Outcome } from "./handler.ts";
-import { bridgeHosts, isHost, isStandalone, ownTop, topLevel } from "./host.ts";
+import { isHost, isStandalone, ownTop, registerHost, topLevel } from "./host.ts";
 
 /** A patch that edits go to; `p` is `null` while it is not open. */
 interface Chosen extends PatchIdentity {
@@ -31,41 +31,33 @@ function notOpen({ title, path }: PatchIdentity): string {
 	return `Edits go to the patch "${title}" (${path || "never saved"}), but it is not open: it was closed, or Max has not shown its window yet. No other patch is used instead. Open it with open_patch, choose another with select_patch, or follow the window the user goes to: select_patch with null.`;
 }
 
-// The top-level patcher windows from `wind` to the back of Max's window list,
-// without those that host a bridge. The list holds visible patcher windows
-// only; those of subpatchers have a box.
-function patchWindows(wind: Wind): Patch[] {
-	const hosts = bridgeHosts();
-	const patches: Patch[] = [];
-	for (let w: Wind | null = wind; w; w = w.next) {
-		const p = w.assoc;
-		if (!p.box && !isHost(p, hosts)) patches.push(read(p));
-	}
-	return patches;
+// A closed patch is not asked again (isOpen).
+function forget(closed: Patcher): void {
+	windows = windows.filter(({ p }) => p !== closed);
+	for (const chosen of [pinned, focused]) if (chosen?.p === closed) chosen.p = null;
 }
 
-// A closed patch is not asked again (isOpen).
-function forget(closed: Chosen): void {
-	windows = windows.filter((patch) => patch.p !== closed.p && !isSame(patch, closed));
-	for (const chosen of [pinned, focused]) if (chosen && isSame(chosen, closed)) chosen.p = null;
+// Those of the patches seen last that are still open.
+function stillOpen(): Patcher[] {
+	for (const { p } of windows) if (!isOpen(p)) forget(p);
+	return windows.map(({ p }) => p);
 }
 
 /**
  * Standalone mode only: the patches select_patch can choose from.
- * max.frontpatcher is null while Max is in the background, and the window list
- * can only be walked from a window to the back: then from the bridge's own,
- * and the patches in front of it are those that were seen before.
+ * Max's list of visible patcher windows can only be walked from a window to the
+ * back, and max.frontpatcher is null while Max is in the background: then from
+ * the bridge's own and from every patch seen before. A window in front of all
+ * of these is not seen.
  */
 export function openPatches(): Patch[] {
 	const front = max.frontpatcher;
-	const seen = patchWindows((front ?? ownTop()).wind);
-	const isSeen = (patch: Patch) => seen.some((other) => isSame(other, patch));
-	for (const patch of front ? [] : windows) {
-		if (isSeen(patch)) continue;
-		if (!isOpen(patch.p)) forget(patch);
-		else if (!isSeen(read(patch.p))) seen.push(read(patch.p));
+	const passed = new Set<Patcher>();
+	for (const from of front ? [front] : [ownTop(), ...stillOpen()]) {
+		for (let w: Wind | null = from.wind; w && !passed.has(w.assoc); w = w.next) passed.add(w.assoc);
 	}
-	windows = seen;
+	const topLevels = [...passed].filter((p) => !p.box); // a subpatcher in a window of its own has a box
+	windows = topLevels.map(read).filter((patch) => !isHost(patch));
 	return windows;
 }
 
@@ -73,12 +65,12 @@ export function openPatches(): Patch[] {
 // where the user is, and all windows, as they work.
 const focusTracker = new Task(() => {
 	try {
-		const hosts = bridgeHosts(); // on every tick: the first one registers this bridge's host
+		registerHost();
 		const front = max.frontpatcher;
 		if (!front || !isStandalone()) return;
 		openPatches();
-		const top = topLevel(front);
-		if (!isHost(top, hosts)) focused = read(top);
+		const top = read(topLevel(front));
+		if (!isHost(top)) focused = top;
 	} catch {
 		// a window closing mid-tick — the next tick sees a consistent state
 	}
@@ -95,7 +87,7 @@ export function stopTracking(): void {
 
 // The chosen patch as it is now; `null` when it is not open. Once closed, it is found again by its file, if that is open in one window.
 function current(chosen: Chosen): Patch | null {
-	if (chosen.p && !isOpen(chosen.p)) forget(chosen);
+	if (chosen.p && !isOpen(chosen.p)) forget(chosen.p);
 	if (!chosen.p && chosen.path) {
 		const [again, ...others] = openPatches().filter((patch) => patch.path === chosen.path);
 		if (again && !others.length) chosen.p = again.p;
@@ -114,7 +106,7 @@ export function lock(patch: Patch | null): void {
 
 /** Lock the target to a file that Max is about to open. */
 export function lockTo(path: string): void {
-	pinned = { p: null, title: (path.split("/").pop() ?? path).replace(/\.maxpat$/, ""), path, first: null };
+	pinned = { p: null, title: (path.split("/").pop() ?? path).replace(/\.maxpat$/, ""), path };
 }
 
 /** The target as it is: `null` when the bridge is standalone and no patch was ever chosen; an error when the chosen one is not open. */
@@ -141,7 +133,7 @@ export function listPatches(): BridgeCommands["list_patches"]["result"]["patches
 	return patches.map((patch) => ({
 		title: patch.title,
 		path: patch.path || null,
-		target: target !== null && isSame(patch, target),
+		target: patch.p === target?.p,
 	}));
 }
 
@@ -180,6 +172,6 @@ export function openTarget(): Patch {
  */
 export function closeTarget(target: Patch): void {
 	pinned = { ...target };
-	forget(target);
+	forget(target.p);
 	target.p.message("wclose");
 }

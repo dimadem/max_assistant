@@ -6,7 +6,7 @@
 
 import { readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
-import type { Atom, BoxSpec, BridgeCommands } from "../shared/bridge-contract.ts";
+import type { BoxSpec, BridgeCommands } from "../shared/bridge-contract.ts";
 import { findProject, isFile, posixPath, projectContents } from "./project-files.ts";
 
 /** The user's switch, in the environment of the MCP server. */
@@ -32,7 +32,7 @@ const SCRIPT_OBJECTS: ScriptObject[] = [
 	{ name: "v8", extensions: [".js", ""], attributes: ["parameter_enable", "parameter_mappable"] },
 ];
 
-export const scriptObject = (name: string): ScriptObject | null =>
+export const scriptObject = (name: string | null): ScriptObject | null =>
 	SCRIPT_OBJECTS.find((object) => object.name === name) ?? null;
 
 function isInside(folder: string, file: string): boolean {
@@ -40,20 +40,18 @@ function isInside(folder: string, file: string): boolean {
 	return path.split(sep)[0] !== ".." && !isAbsolute(path);
 }
 
-// What the text of the box may say, whatever is on disk.
-function textRefusal({ name, extensions, attributes }: ScriptObject, atoms: Atom[]): string | null {
-	const [, file = "", ...rest] = atoms;
-	if (atoms.some((atom) => /["\\,;]/.test(String(atom))))
+// What the text of the box may say, whatever is on disk. Without the characters Max reads in its own way, its words are Max's too.
+function textRefusal({ name, extensions, attributes }: ScriptObject, text: string): string | null {
+	const [, file = "", ...rest] = text.split(/\s+/);
+	if (/["\\,;]/.test(text))
 		return `Quotes, backslashes, commas and semicolons are refused in a ${name} box: Max reads them in its own way. Use a file name and arguments without them, and without spaces.`;
-	if (typeof file !== "string" || !file || file.startsWith("@"))
+	if (file.startsWith("@") || !Number.isNaN(Number(file)))
 		return `The first argument of ${name} has to be its script file, before any attribute: "${name} my-script.js".`;
 	if (/[/:]/.test(file))
 		return `"${file}" is a path. Write the file name alone: Max finds it beside the patch or by the .maxproj.`;
 	if (!extensions.includes(extname(file)))
 		return `"${file}" is not a script ${name} may run here: ${extensions.filter(Boolean).join(", ")} only.`;
-	const unsafe = rest.find(
-		(atom) => typeof atom === "string" && atom.startsWith("@") && !attributes.includes(atom.slice(1)),
-	);
+	const unsafe = rest.find((word) => word.startsWith("@") && !attributes.includes(word.slice(1)));
 	return unsafe
 		? `${unsafe} is not allowed in a ${name} box, only ${attributes.map((attribute) => `@${attribute}`).join(", ")}. Leave it out, or ask the user to set it by hand.`
 		: null;
@@ -82,13 +80,14 @@ function fileRefusal(file: string, patch: string): string | null {
 /** Why the model may not create this box of a script object, or `null` when it may. `files` are those of the patch it goes into. */
 export function scriptRefusal(
 	object: ScriptObject,
-	{ atoms }: BoxSpec,
+	{ text }: BoxSpec,
 	files: BridgeCommands["get_files"]["result"],
 	volumes: string,
 ): string | null {
-	const refused = textRefusal(object, atoms);
+	const refused = textRefusal(object, text);
 	if (refused !== null) return refused;
 	if (files.patch.path === null)
 		return "The patch was never saved, so it has no folder to take the script from. Ask the user to save it once (File > Save).";
-	return fileRefusal(String(atoms[1]), posixPath(files.patch.path, volumes));
+	const [, file = ""] = text.split(/\s+/);
+	return fileRefusal(file, posixPath(files.patch.path, volumes));
 }

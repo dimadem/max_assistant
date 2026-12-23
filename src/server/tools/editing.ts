@@ -1,23 +1,14 @@
 /**
- * Tools that edit the patch: create boxes (one, or a fragment of boxes and
- * cords), connect, disconnect, delete. Here what the agent writes becomes a
- * box spec, boxes it may not create are refused, a fragment is laid out, and
- * a refused patchcord is answered with the documented ports of its objects.
+ * Tools that edit the patch: create boxes and cords, connect, disconnect,
+ * delete. Here what the agent writes becomes a box spec, boxes it may not
+ * create are refused, and a refused patchcord is answered with the documented
+ * ports of its objects.
  */
 
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type {
-	Atom,
-	BoxKind,
-	BoxSpec,
-	BridgeCommands,
-	BridgeMutation,
-	BridgeReply,
-	FailedObject,
-	FragmentFailures,
-} from "../../shared/bridge-contract.ts";
-import { type Connection, className, EMPTY_PATCH, type PatchContext } from "../../shared/patch.ts";
+import type { BoxKind, BoxSpec, BridgeCommands, FailedObject } from "../../shared/bridge-contract.ts";
+import { type Connection, className, type PatchContext } from "../../shared/patch.ts";
 import { BRIDGE_INFO, callBridge } from "../bridge-client.ts";
 import { reference } from "../max-docs.ts";
 import type { Port, RefSummary } from "../object-index.ts";
@@ -28,36 +19,22 @@ import { DESTROY, fail, json, WRITE } from "./tool.ts";
 
 // ---------- box specs -------------------------------------------------------------
 
-// Turn what the agent wrote into a box spec for [v8 max_assistant.bridge.js]. All
-// tokenising happens here (testable), so v8 only applies atoms:
-//   object          → newdefault(x, y, ...atoms)          atoms[0] = classname
-//   message/comment → newdefault(x, y, box) + set ...atoms ("," ";" are atoms)
 // `box` may be given explicitly; with `null`, text starting with "message " /
 // "msg " / "comment " is that box type (a redundant prefix is dropped too).
 
-const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 const PREFIX = /^(message|msg|comment)\b\s*/;
-
-export function toAtoms(text: string, splitPunctuation: boolean): Atom[] {
-	const spaced = splitPunctuation ? text.replace(/([,;])/g, " $1 ") : text;
-	// Control characters separate too: a NUL would end the name of an object for Max, not for `refusal`.
-	return spaced
-		.split(/[\s\p{Cc}]+/u)
-		.filter(Boolean)
-		.map((t) => (NUMBER.test(t) ? Number(t) : t));
-}
 
 function kindOf(prefix: string): BoxKind {
 	return prefix === "comment" ? "comment" : "message";
 }
 
 export function toBoxSpec(text: string, box: BoxKind | null): BoxSpec {
-	let content = text.trim();
+	const content = text.trim();
 	const m = PREFIX.exec(content);
 	const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
-	if (kind === "object") return { box: kind, atoms: toAtoms(content, false), text: content };
-	if (m?.[1] && kindOf(m[1]) === kind) content = content.slice(m[0].length);
-	return { box: kind, atoms: toAtoms(content, true), text: content };
+	// In the text of an object only plain spaces separate, for Max as for `refusal`: a NUL would end the name for Max alone.
+	if (kind === "object") return { box: kind, text: content.replace(/[\s\p{Cc}]/gu, " ").trim() };
+	return { box: kind, text: m?.[1] && kindOf(m[1]) === kind ? content.slice(m[0].length) : content };
 }
 
 // ---------- safety ----------------------------------------------------------------
@@ -82,19 +59,26 @@ const RUNS_CODE = new Set([
 	"mxj", // Execute Java in Max
 	"mxj~", // Java in MSP
 	"jit.gl.lua", // Script OpenGL and Jitter with Lua.
+	"newobj", // no object of its own: the box of any of these, given in its `@text`
 ]);
 
-// The object a box asks for, "" for a message or a comment. Lower-cased as a precaution: externals are files, and the
-// default macOS file system ignores case. Without what Max may read in its own way: "js" or js, may be js to it.
-function objectName(spec: BoxSpec): string {
-	const name = spec.box === "object" ? String(spec.atoms[0] ?? "") : "";
-	return name.replace(/["\\]|[,;].*/g, "").toLowerCase();
+// The object of this list a box asks for, `null` for any other box. Max takes quotes and backslashes out of a name: "js"
+// and \js are js. Whether a quote inside a word ends it is not known, so both readings count. The letter case is folded
+// as a precaution, "ſ" to s too: externals are files, and the default macOS file system ignores case.
+function codeObject({ box, text }: BoxSpec): string | null {
+	if (box !== "object") return null;
+	const plain = text.replace(/\\/g, "");
+	const names = [plain.replace(/"/g, ""), plain.replace(/"/g, " ")].map((reading) => {
+		const [name = ""] = reading.match(/[^\s,;]+/) ?? [];
+		return name.toUpperCase().toLowerCase();
+	});
+	return names.find((name) => RUNS_CODE.has(name)) ?? null;
 }
 
 /** Why the model may not create this box, or `null` when it may: without the user's switch, or for an object it does not cover. */
 export function refusal(spec: BoxSpec): string | null {
-	const name = objectName(spec);
-	if (!RUNS_CODE.has(name)) return null;
+	const name = codeObject(spec);
+	if (name === null) return null;
 	const refused = `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.`;
 	return scriptObject(name)
 		? `${refused} Or the user can allow scripts of the patch's project: MAX_ALLOW_SCRIPTS=1 in the environment of this MCP server.`
@@ -107,74 +91,12 @@ export async function refusals(
 	specs: BoxSpec[],
 	scriptsAllowed: boolean,
 ): Promise<(string | null)[]> {
-	const allowedObject = (spec: BoxSpec) => (scriptsAllowed ? scriptObject(objectName(spec)) : null);
+	const allowedObject = (spec: BoxSpec) => (scriptsAllowed ? scriptObject(codeObject(spec)) : null);
 	const files = specs.some(allowedObject) ? await callBridge(infoPath, "get_files", {}) : null;
 	return specs.map((spec) => {
 		const object = allowedObject(spec);
 		if (object === null || files === null) return refusal(spec);
 		return files.ok ? scriptRefusal(object, spec, files, VOLUMES) : files.error;
-	});
-}
-
-// ---------- layout ----------------------------------------------------------------
-
-// Auto-layout for create_patch_fragment: objects with `null` x/y are placed
-// top-to-bottom by signal flow (depth = longest path from a source) and
-// left-to-right within a row, below whatever is already in the patch.
-
-interface Placeable {
-	name: string;
-	x: number | null;
-	y: number | null;
-}
-interface Edge {
-	from: string;
-	to: string;
-}
-
-const COL = 150;
-const ROW = 50;
-const MARGIN = 40;
-
-export function originBelow(ctx: PatchContext): { x: number; y: number } {
-	if (ctx.boxes.length === 0) return { x: MARGIN, y: MARGIN };
-	const x = Math.min(...ctx.boxes.map((b) => b.rect[0]));
-	const bottom = Math.max(...ctx.boxes.map((b) => b.rect[1] + b.rect[3]));
-	return { x: Math.max(x, MARGIN), y: bottom + MARGIN };
-}
-
-export function layout<T extends Placeable>(
-	objects: T[],
-	edges: Edge[],
-	origin: { x: number; y: number },
-): (Omit<T, "x" | "y"> & { x: number; y: number })[] {
-	const names = new Set(objects.map((o) => o.name));
-	const local = edges.filter((e) => names.has(e.from) && names.has(e.to) && e.from !== e.to);
-
-	// longest-path depth, bounded to tolerate cycles
-	const depth = new Map(objects.map((o) => [o.name, 0]));
-	for (let pass = 0; pass < objects.length; pass++) {
-		let changed = false;
-		for (const e of local) {
-			const d = (depth.get(e.from) ?? 0) + 1;
-			if (d > (depth.get(e.to) ?? 0) && d < objects.length) {
-				depth.set(e.to, d);
-				changed = true;
-			}
-		}
-		if (!changed) break;
-	}
-
-	const colInRow = new Map<number, number>();
-	return objects.map((o) => {
-		const d = depth.get(o.name) ?? 0;
-		const col = colInRow.get(d) ?? 0;
-		colInRow.set(d, col + 1);
-		return {
-			...o,
-			x: o.x ?? origin.x + col * COL,
-			y: o.y ?? origin.y + d * ROW,
-		};
 	});
 }
 
@@ -220,25 +142,25 @@ export function portHints(
 	return found ? { outlets, inlets, note: NOTE } : null;
 }
 
-// ---------- fragment report -------------------------------------------------------
+// ---------- answers ---------------------------------------------------------------
 
-// The answer of create_patch_fragment: what the bridge built, everything that
-// failed (including boxes refused before they reached Max), and port hints for
-// the refused patchcords.
+/** Where an edit went, and what is wrong there now. */
+const placeOf = (context: PatchContext) => ({ patch: context.patch, path: context.path, ...warningsOf(context) });
 
-interface FragmentReport {
-	objects: { name: string; id: string }[];
-	connected: number;
-	failed: FragmentFailures;
+const done = (context: PatchContext): CallToolResult => json({ ok: true, ...placeOf(context) });
+
+// What create_objects built, everything that failed (including boxes refused
+// before they reached Max), and port hints for the refused patchcords.
+interface CreationReport extends Omit<BridgeCommands["create_objects"]["result"], "context"> {
 	ports: PortHints | null;
 }
 
-export function fragmentReport(
-	result: BridgeCommands["create_fragment"]["result"],
+export function creationReport(
+	{ context, ...result }: BridgeCommands["create_objects"]["result"],
 	refused: FailedObject[],
 	reference: (name: string) => RefSummary | null,
-): FragmentReport {
-	// Failed cords name their ends as the fragment did: a local name or an existing id.
+): CreationReport {
+	// Failed cords name their ends as the command did: a local name or an existing id.
 	const created = new Map(result.objects.map((o) => [o.name, o.id]));
 	const idOf = (ref: string) => created.get(ref) ?? ref;
 	const cords = result.failed.connections.map((c) => ({ ...c, from: idOf(c.from), to: idOf(c.to) }));
@@ -246,39 +168,12 @@ export function fragmentReport(
 		objects: result.objects,
 		connected: result.connected,
 		failed: { objects: [...refused, ...result.failed.objects], connections: result.failed.connections },
-		ports: portHints(cords, result.context, reference),
+		ports: portHints(cords, context, reference),
 	};
 }
 
-// ---------- bridge calls ----------------------------------------------------------
-
-// Mutating bridge command → its result + patch warnings (no full context dump).
-async function mutate<K extends BridgeMutation>(type: K, params: BridgeCommands[K]["params"]): Promise<CallToolResult> {
-	const reply = await callBridge(BRIDGE_INFO, type, params);
-	if (!reply.ok) return fail(reply.error, null);
-	const { ok: _ok, context, ...result } = reply;
-	return json({ ok: true, ...result, ...warningsOf(context) });
-}
-
-// What create_fragment answers when asked for nothing; said here so that the
-// bridge isn't called and doesn't open a patcher for a fragment of refused boxes.
-const NOTHING_BUILT: BridgeReply<"create_fragment"> = {
-	ok: true,
-	objects: [],
-	connected: 0,
-	failed: { objects: [], connections: [] },
-	context: EMPTY_PATCH,
-};
-
-async function createFragment(
-	objects: (BoxSpec & { name: string; x: number | null; y: number | null })[],
-	connections: Connection[],
-): Promise<BridgeReply<"create_fragment">> {
-	// Extra round trip only to place new boxes below what's already there.
-	const live = await callBridge(BRIDGE_INFO, "get_context", {});
-	const placed = layout(objects, connections, originBelow(live.ok ? live.context : EMPTY_PATCH));
-	return callBridge(BRIDGE_INFO, "create_fragment", { objects: placed, connections });
-}
+const someFailed = (failed: CreationReport["failed"], data: Record<string, unknown>): CallToolResult =>
+	fail(`${failed.objects.length + failed.connections.length} item(s) failed — see failed`, { ...data, failed });
 
 // ---------- tools -----------------------------------------------------------------
 
@@ -287,7 +182,7 @@ const BOX = z
 	.optional()
 	.describe("object (default) | message (message box; text = content, commas allowed) | comment");
 const PORT = z.number().int().nonnegative();
-const CORD = z.object({
+const CORD = z.strictObject({
 	from: z.string().describe("Source object id"),
 	outlet: PORT,
 	to: z.string().describe("Destination object id"),
@@ -296,67 +191,49 @@ const CORD = z.object({
 
 export function registerEditingTools(server: McpServer): void {
 	server.registerTool(
-		"create_patch_fragment",
+		"create_objects",
 		{
-			title: "Build patch fragment",
+			title: "Create boxes",
 			description:
-				"Create several boxes and patchcords in ONE call. Each box has a local `name` (becomes its id, usable in `connections`); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
-			inputSchema: z.object({
+				"Create boxes and patchcords in ONE call. A box is called by its `name` in `connections`, and that becomes its id (with a number added when it is taken: the ids are in the answer); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects. The answer names the `patch` and the subpatcher `path` it all went to. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
+			inputSchema: z.strictObject({
 				objects: z
 					.array(
-						z.object({
-							name: z.string().describe("Local name, e.g. 'osc'"),
-							text: z.string().describe("Object text 'cycle~ 440', or message/comment content"),
+						z.strictObject({
+							text: z.string().describe("Object text as typed into the box: 'cycle~ 440', or message/comment content"),
 							box: BOX,
+							name: z.string().optional().describe("Local name, e.g. 'osc'"),
 							x: z.number().optional(),
 							y: z.number().optional(),
 						}),
 					)
-					.min(1),
+					.default([]),
 				connections: z.array(CORD).default([]),
 			}),
 			annotations: WRITE,
 		},
 		async ({ objects, connections }) => {
-			const boxes = objects.map((o) => ({
-				name: o.name,
-				x: o.x ?? null,
-				y: o.y ?? null,
-				...toBoxSpec(o.text, o.box ?? null),
+			if (objects.length + connections.length === 0)
+				return fail("Nothing to create: give `objects`, `connections` or both.", null);
+			const boxes = objects.map(({ text, box = null, name = null, x = null, y = null }) => ({
+				...toBoxSpec(text, box),
+				name,
+				x,
+				y,
 			}));
 			const errors = await refusals(BRIDGE_INFO, boxes, SCRIPTS_ALLOWED);
 			const checked = boxes.map((box, i) => ({ box, error: errors[i] ?? null }));
 			const refused = checked.flatMap(({ box, error }) => (error === null ? [] : [{ name: box.name, error }]));
 			const allowed = checked.flatMap(({ box, error }) => (error === null ? [box] : []));
-			const reply = allowed.length || connections.length ? await createFragment(allowed, connections) : NOTHING_BUILT;
+			// The bridge would open a patch for nothing.
+			if (allowed.length + connections.length === 0) return someFailed({ objects: refused, connections: [] }, {});
+			const reply = await callBridge(BRIDGE_INFO, "create_objects", { objects: allowed, connections });
 			if (!reply.ok) return fail(reply.error, null);
-			const { ports, ...report } = fragmentReport(reply, refused, reference);
-			const body = { ...report, ...(ports ? { ports } : null), ...warningsOf(reply.context) };
-			const failures = report.failed.objects.length + report.failed.connections.length;
-			return failures ? fail(`${failures} item(s) failed — see failed`, body) : json({ ok: true, ...body });
-		},
-	);
-
-	server.registerTool(
-		"create_object",
-		{
-			title: "Create box",
-			description: "Create one box at x/y. For several boxes use create_patch_fragment.",
-			inputSchema: z.object({
-				text: z.string().describe("Object text 'cycle~ 440', or message/comment content"),
-				box: BOX,
-				x: z.number(),
-				y: z.number(),
-				varname: z.string().optional().describe("Unique name → the object's id"),
-			}),
-			annotations: WRITE,
-		},
-		async ({ text, box = null, x, y, varname = null }) => {
-			const spec = toBoxSpec(text, box);
-			if (spec.box === "object" && spec.atoms.length === 0) return fail("empty text", null);
-			const [refused = null] = await refusals(BRIDGE_INFO, [spec], SCRIPTS_ALLOWED);
-			if (refused !== null) return fail(refused, null);
-			return mutate("create_object", { ...spec, x, y, varname });
+			const { ports, failed, ...built } = creationReport(reply, refused, reference);
+			const body = { ...built, ...(ports ? { ports } : null), ...placeOf(reply.context) };
+			return failed.objects.length + failed.connections.length
+				? someFailed(failed, body)
+				: json({ ok: true, ...body, failed });
 		},
 	);
 
@@ -371,7 +248,7 @@ export function registerEditingTools(server: McpServer): void {
 		},
 		async (cord) => {
 			const reply = await callBridge(BRIDGE_INFO, "connect_objects", cord);
-			if (reply.ok) return json({ ok: true, ...warningsOf(reply.context) });
+			if (reply.ok) return done(reply.context);
 			// A failed reply carries no snapshot: read the patch to see whether both ends exist.
 			const live = await callBridge(BRIDGE_INFO, "get_context", {});
 			const ports = live.ok ? portHints([cord], live.context, reference) : null;
@@ -387,7 +264,10 @@ export function registerEditingTools(server: McpServer): void {
 			inputSchema: CORD,
 			annotations: DESTROY,
 		},
-		async (p) => mutate("disconnect_objects", p),
+		async (cord) => {
+			const reply = await callBridge(BRIDGE_INFO, "disconnect_objects", cord);
+			return reply.ok ? done(reply.context) : fail(reply.error, null);
+		},
 	);
 
 	server.registerTool(
@@ -395,9 +275,12 @@ export function registerEditingTools(server: McpServer): void {
 		{
 			title: "Delete box",
 			description: "Delete a box and its patchcords.",
-			inputSchema: z.object({ id: z.string() }),
+			inputSchema: z.strictObject({ id: z.string() }),
 			annotations: DESTROY,
 		},
-		async (p) => mutate("delete_object", p),
+		async ({ id }) => {
+			const reply = await callBridge(BRIDGE_INFO, "delete_object", { id });
+			return reply.ok ? done(reply.context) : fail(reply.error, null);
+		},
 	);
 }

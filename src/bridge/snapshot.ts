@@ -4,8 +4,7 @@
  */
 
 import type { Connection, PatchContext } from "../shared/patch.ts";
-import { sameObj, xywh } from "./box.ts";
-import { hostBox } from "./host.ts";
+import { xywh } from "./box.ts";
 import { identify } from "./ids.ts";
 import { isSubpatcher, listObjects, where } from "./location.ts";
 
@@ -34,11 +33,10 @@ function boxText(obj: Maxobj): string {
 	}
 }
 
-// level: a patcher currentLevel() returned.
+/** `level`: what currentLevel() gave. */
 export function snapshot(level: Patcher): PatchContext {
-	const listed = identify(listObjects(level));
-	const idOf = (o: Maxobj) => listed.find(({ obj }) => sameObj(obj, o))?.id ?? null;
-	const boxes = listed.map(({ obj, id }) => ({
+	const ids = identify(listObjects(level));
+	const boxes = [...ids].map(([obj, id]) => ({
 		id,
 		maxclass: obj.maxclass,
 		text: boxText(obj) || (written.get(obj) ?? ""),
@@ -49,21 +47,18 @@ export function snapshot(level: Patcher): PatchContext {
 		subpatcher: isSubpatcher(obj),
 	}));
 	const connections: Connection[] = [];
-	for (const { obj, id } of listed) {
-		for (const c of obj.patchcords.outputs) {
-			const to = idOf(c.dstobject);
-			if (to) connections.push({ from: id, outlet: c.srcoutlet, to, inlet: c.dstinlet });
+	for (const [obj, from] of ids) {
+		for (const { srcoutlet, dstobject, dstinlet } of obj.patchcords.outputs) {
+			const to = ids.get(dstobject);
+			if (to) connections.push({ from, outlet: srcoutlet, to, inlet: dstinlet });
 		}
 	}
 	return { ...where(), boxes, connections };
 }
 
-export function resolveById(level: Patcher, id: string): Maxobj | null {
-	if (!id) return null;
-	const named = level.getnamed(id);
-	const obj = named?.maxclass ? named : identify(listObjects(level)).find((listed) => listed.id === id)?.obj;
-	if (!obj?.maxclass) return null;
-	return sameObj(obj, hostBox()) ? null : obj; // never touch the assistant
+/** The objects of a level by id; the box that hosts the bridge is not among them. */
+export function objectsById(level: Patcher): Map<string, Maxobj> {
+	return new Map([...identify(listObjects(level))].map(([obj, id]) => [id, obj]));
 }
 
 /** An `obj-<n>` id is good until the level changes or Max reads the patch from its file again. */
@@ -72,16 +67,10 @@ export function notFound(id: string): string {
 	return `object not found: ${id}${hint}`;
 }
 
-export function nameInUse(level: Patcher, name: string): boolean {
-	return !!level.getnamed(name)?.maxclass;
-}
-
+/** A varname no box of the level has, made from `base`. Without the "-" of an `obj-<n>`, so it never looks like the id of a box that has no name. */
 export function uniqueName(level: Patcher, base: string): string {
 	const clean = base.replace(/[^A-Za-z0-9_]/g, "_");
-	if (!nameInUse(level, clean)) return clean;
-	for (let i = 2; i < 10000; i++) {
-		const n = `${clean}_${i}`;
-		if (!nameInUse(level, n)) return n;
-	}
-	return `${clean}_${Date.now()}`;
+	let name = clean;
+	for (let i = 2; level.getnamed(name); i++) name = `${clean}_${i}`;
+	return name;
 }

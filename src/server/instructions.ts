@@ -10,7 +10,7 @@ Workflow
 1. get_patch_context — which patch you edit (\`patch\`) and the subpatcher you are in (\`path\`), objects, connections (by id), warnings.
 2. Unknown object → search_objects. How-to / idioms (line~ envelopes, poly~, pattr, MC…) → search_guide + read_guide.
 3. Before using inlets, modes, attributes or arguments → get_object_docs (pass \`item\` for the full text of one message/attribute, e.g. mode lists). get_object_help shows a working example. Never guess.
-4. Build with create_patch_fragment (many boxes + cords in one call; omit x/y for auto-layout below existing objects). Fix with connect/disconnect/delete.
+4. Build with create_objects (boxes + cords in one call; omit x/y for auto-layout). Fix with connect/disconnect/delete. Each edit says where it went: \`patch\`, \`path\`.
 5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
 6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
 
@@ -19,10 +19,10 @@ Subpatchers: a box with \`subpatcher: true\` ('p name') is entered with open_sub
 
 Files: edit the patch, its abstractions and scripts on disk with your own file tools.
 1. get_project_files — where they are. 2. Write a script → restart_script. Write a .maxpat → Max reads it itself: wait 2 s, read the patch anew (new ids). 3. get_console.
-- Before writing a .maxpat check \`unsaved\`: Max replaces its unsaved changes with your file. If true, save_patch or ask the user.
+- Before writing a .maxpat check \`unsaved\`: Max replaces its unsaved changes with your file. If true: the patch → save_patch, then read the file again; an abstraction → ask the user.
 - Writing a .maxpat, reload_patch (restarts the whole patch), restart_script and open_patch touch what is running: tell the user first.
 
 Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
-Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the literal content ('1 10, 0 500'); comments box:'comment'. Hand-typed message boxes read back with empty text.
-Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live patch doesn't expose port counts, so take them from get_object_docs. Every patchcord is verified: if Max refused one, the error carries the documented \`ports\` of the two objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
+Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the content ('1 10, 0 500'); comments box:'comment'. Hand-typed messages read back empty.
+Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; their number is in get_object_docs, not in the live patch. If Max refuses a cord, the error has the documented \`ports\` of both objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
 Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused as new boxes: ask the user to add them by hand. With MAX_ALLOW_SCRIPTS set by the user, node.script and v8 are created if their script is beside the patch or listed in its .maxproj.`;

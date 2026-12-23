@@ -1,210 +1,218 @@
-/**
- * Which patch the commands act on, in a fake Max that does what Max 9.2.2 was
- * seen to do: windows and boxes as plain objects, a file that is read again
- * gives the patch other boxes, and a closed patch must not be touched — asking
- * its `filepath` prints 14 lines, anything else throws here.
- */
+/** Which patch, and which level of it, the commands of a standalone bridge act on. */
 
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+import {
+	bridgeBox,
+	FakeBox,
+	type FakeBridge,
+	FakePatcher,
+	openWindow,
+	printed,
+	startBridge,
+	startMax,
+	visit,
+} from "./fake-max.ts";
 
-let errorLines = 0;
-let windows: FakePatcher[] = []; // front to back
-let front: FakePatcher | null = null; // null: Max is in the background
-let tick = (): void => {};
+const box = (text: string, x: number) => new FakeBox(text, x, null);
+const subpatcher = (name: string, x: number, ...boxes: FakeBox[]) =>
+	new FakeBox(`p ${name}`, x, new FakePatcher(name, "", boxes));
+const BUTTON = { box: "object", text: "button", name: null, x: 90, y: 0 } as const;
+const NOT_OPEN = "but it is not open";
+const GONE = "The subpatcher you were in is gone";
 
-class FakeBox {
-	readonly maxclass: string;
-	readonly inside: FakePatcher | null;
-	readonly boxtext = "";
-	varname = "";
-	readonly selected = 0;
-	readonly patchcords = { inputs: [], outputs: [] };
-	readonly rect: number[];
-	constructor(maxclass: string, x: number, inside: FakePatcher | null) {
-		this.maxclass = maxclass;
-		this.inside = inside;
-		this.rect = [x, 0, x + 50, 22];
-	}
-	message(): void {}
-	subpatcher(): FakePatcher | null {
-		return this.inside;
-	}
+let bridge: FakeBridge;
+let extras: FakePatcher; // hosts the bridge
+let main: FakePatcher;
+let other: FakePatcher;
+const context = async () => (await bridge.run("get_context", {})).context;
+const create = async () => (await bridge.run("create_objects", { objects: [BUTTON], connections: [] })).context;
+const refusedCreate = () => bridge.refused("create_objects", { objects: [BUTTON], connections: [] });
+const select = (title: string | null) => bridge.run("select_patch", { title, path: null });
+const titles = async () => (await bridge.run("list_patches", {})).patches.map(({ title }) => title);
+/** Goes into the first subpatcher of the level. */
+async function enter(): Promise<string[]> {
+	const id = (await context()).boxes.find((one) => one.subpatcher)?.id ?? "";
+	return (await bridge.run("open_subpatcher", { id })).context.path;
 }
 
-class FakePatcher {
-	readonly name: string;
-	readonly path: string;
-	boxes: FakeBox[];
-	box: FakeBox | null = null;
-	parentpatcher: FakePatcher | null = null;
-	isClosed = false;
-	constructor(name = "", path = "", boxes: FakeBox[] = []) {
-		this.name = name;
-		this.path = path;
-		this.boxes = boxes;
-	}
-	private open(): this {
-		if (this.isClosed) throw new Error(`touched a closed patch: ${this.name}`);
-		return this;
-	}
-	get filepath(): string | undefined {
-		if (!this.isClosed) return this.path;
-		errorLines += 14;
-		return undefined;
-	}
-	get firstobject(): FakeBox | null {
-		return this.open().boxes[0] ?? null;
-	}
-	get wind() {
-		const next = () => windows[windows.indexOf(this) + 1]?.wind ?? null;
-		return {
-			title: this.open().name,
-			assoc: this,
-			dirty: 0,
-			get next(): object | null {
-				return next();
-			},
-		};
-	}
-	apply(fn: (box: FakeBox) => void): void {
-		this.open().boxes.forEach(fn);
-	}
-	getnamed(name: string): FakeBox | null {
-		return this.open().boxes.find((box) => box.varname === name) ?? null;
-	}
-	newdefault(x: number, _y: number, maxclass: string): FakeBox {
-		const box = new FakeBox(maxclass, x, null);
-		this.open().boxes.push(box);
-		return box;
-	}
-	message(name: string): void {
-		this.open();
-		if (name === "wclose") close(this);
-	}
-}
-
-function close(patch: FakePatcher): void {
-	windows = windows.filter((other) => other !== patch);
-	patch.isClosed = true;
-}
-/** The user goes to a window of Max, and back to the agent. */
-function visit(patch: FakePatcher): void {
-	windows = [patch, ...windows.filter((other) => other !== patch)];
-	front = patch;
-	tick();
-	front = null;
-}
-
-const bridge = new FakePatcher("Max Assistant Bridge", "HD:/bridge.maxpat");
-const abstraction = new FakePatcher();
-abstraction.parentpatcher = bridge;
-Object.assign(globalThis, {
-	jsarguments: ["max_assistant.bridge.js", "standalone"],
-	patcher: abstraction,
-	max: {
-		get frontpatcher() {
-			return front;
-		},
-	},
-	Patcher: FakePatcher,
-	Task: class {
-		constructor(fn: () => void) {
-			tick = fn;
-		}
-	},
-	Global: class {},
-	post() {},
-	messnamed() {},
-});
-abstraction.box = new FakeBox("jpatcher", 0, abstraction);
-Object.assign(abstraction.box, { patcher: bridge });
-// Not a literal: tsc checks these modules with Max's globals, not here (src/bridge/tsconfig.json).
-const commands = "./commands.ts";
-const { execute } = await import(commands);
-
-const context = () => execute("get_context", {}).context;
-const create = () =>
-	execute("create_object", { box: "object", atoms: ["button"], text: "", x: 90, y: 0, varname: null });
-const REFUSED = { ok: false, error: expect.stringContaining("but it is not open") };
-let main = bridge;
-let other = bridge;
-
-beforeEach(() => {
-	const inside = new FakePatcher("sub", "", [new FakeBox("dac~", 0, null)]);
-	main = new FakePatcher("main", "HD:/main.maxpat", [
-		new FakeBox("cycle~", 0, null),
-		new FakeBox("jpatcher", 60, inside),
-	]);
-	other = new FakePatcher("other", "HD:/other.maxpat", [new FakeBox("toggle", 0, null)]);
-	windows = [bridge, other];
-	visit(main); // main, bridge, other
-	execute("select_patch", { title: "main", path: null });
-	errorLines = 0;
+beforeEach(async () => {
+	const host = bridgeBox();
+	extras = new FakePatcher("Max Assistant Bridge", "HD:/bridge.maxpat", [host]);
+	main = new FakePatcher("main", "HD:/main.maxpat", [box("cycle~", 0), subpatcher("sub", 60, box("dac~", 0))]);
+	other = new FakePatcher("other", "HD:/other.maxpat", [box("button", 0)]);
+	startMax(extras, other);
+	bridge = startBridge(host, "standalone");
+	visit(main); // main, extras, other
+	await select("main");
 });
 
-test("Max read the file again, out of sight of the bridge: work goes on, with new ids", () => {
-	const [old] = context().boxes;
-	main.boxes = [new FakeBox("cycle~", 0, null)];
-	expect(execute("delete_object", { id: old.id }).error).toContain("the ids may be new");
-	expect(context().boxes).toMatchObject([{ maxclass: "cycle~" }]);
-	expect(create().ok).toBe(true);
-	expect([main.boxes.length, other.boxes.length, errorLines]).toEqual([2, 1, 0]);
+describe("the target", () => {
+	test("Max read the file again, out of sight of the bridge: work goes on, with new ids", async () => {
+		const [old] = (await context()).boxes;
+		main.fill([box("cycle~", 0)]);
+		expect(await bridge.refused("delete_object", { id: old?.id ?? "" })).toContain("the ids may be new");
+		expect((await context()).boxes).toMatchObject([{ maxclass: "cycle~" }]);
+		await create();
+		expect([main.boxes.length, other.boxes.length, printed.lines]).toEqual([2, 1, 0]);
+	});
+
+	test("the chosen patch was closed: refused until its file is open again, never another patch", async () => {
+		main.close();
+		for (let i = 0; i < 3; i++) expect(await refusedCreate()).toContain(NOT_OPEN);
+		expect((await bridge.run("list_patches", {})).patches).toEqual([
+			{ title: "other", path: "HD:/other.maxpat", target: false },
+		]);
+		visit(other);
+		expect(await refusedCreate()).toContain(NOT_OPEN);
+		expect([other.boxes.length, printed.lines]).toEqual([1, 14]);
+		const reopened = new FakePatcher("main", "HD:/main.maxpat");
+		openWindow(reopened, extras);
+		expect((await create()).patch).toBe("main");
+		expect(reopened.boxes.length).toBe(1);
+	});
+
+	test("close_patch and open_patch keep the target locked to the file, and ask nothing of the closed patch", async () => {
+		visit(other);
+		expect(await bridge.run("close_patch", {})).toEqual({ path: "HD:/main.maxpat" });
+		expect(await refusedCreate()).toContain(NOT_OPEN);
+		await bridge.run("open_patch", { path: "HD:/new.maxpat" });
+		expect(await refusedCreate()).toContain(NOT_OPEN);
+		openWindow(new FakePatcher("new", "HD:/new.maxpat"), extras);
+		expect((await create()).patch).toBe("new");
+		expect([other.boxes.length, printed.lines]).toEqual([1, 0]);
+	});
+
+	test("following the focus: the patch the user was in, also of two empty ones of one title", async () => {
+		const [one, two] = [new FakePatcher("Untitled"), new FakePatcher("Untitled")];
+		visit(one);
+		visit(two);
+		await select(null);
+		const { patches } = await bridge.run("list_patches", {});
+		expect(patches.map(({ title, target }) => [title, target])).toEqual([
+			["other", false],
+			["Untitled", true],
+			["Untitled", false],
+			["main", false],
+		]);
+		await create();
+		await create();
+		expect([one.boxes.length, two.boxes.length]).toEqual([0, 2]);
+		two.close();
+		expect(await refusedCreate()).toContain(NOT_OPEN);
+		visit(one);
+		await create();
+		expect([one.boxes.length, printed.lines]).toEqual([1, 14]);
+	});
+
+	test("a patch that is not the target closes without a line in the console", async () => {
+		visit(other);
+		other.close();
+		visit(main);
+		await create();
+		expect(printed.lines).toBe(0);
+	});
+
+	test("without a patch nothing is opened to read, and a new one to edit", async () => {
+		const host = bridgeBox();
+		startMax(new FakePatcher("Max Assistant Bridge", "HD:/bridge.maxpat", [host]));
+		bridge = startBridge(host, "standalone");
+		expect(await bridge.run("get_context", {})).toMatchObject({ context: { patch: "" }, note: expect.any(String) });
+		expect(await create()).toMatchObject({ patch: "assistant work", path: [], boxes: [{ maxclass: "button" }] });
+		expect(await titles()).toEqual(["assistant work"]);
+	});
 });
 
-test("inside [p sub] the level is found again, or one error says that it is gone", () => {
-	const again = () => new FakeBox("jpatcher", 60, new FakePatcher("sub", "", [new FakeBox("adc~", 0, null)]));
-	expect(execute("open_subpatcher", { id: context().boxes[1].id }).ok).toBe(true);
-	main.boxes = [again()];
-	expect(context()).toMatchObject({ path: ["sub"], boxes: [{ maxclass: "adc~" }] });
-	main.boxes = [new FakeBox("cycle~", 0, null)];
-	expect(create().error).toContain("The subpatcher you were in is gone");
-	expect(create().context.path).toEqual([]);
-	expect(errorLines).toBe(0);
+describe("Max in the background: the open patches", () => {
+	test("behind the bridge's window and behind every patch known before; not one in front of them all", async () => {
+		openWindow(new FakePatcher("hidden", "HD:/hidden.maxpat"), null);
+		openWindow(new FakePatcher("between", "HD:/between.maxpat"), main);
+		// hidden, main, between, extras, other
+		expect(await titles()).toEqual(["other", "main", "between"]);
+		expect(await titles()).toEqual(["other", "main", "between"]);
+	});
+
+	test("a closed one is asked once", async () => {
+		await titles();
+		other.close();
+		expect(await titles()).toEqual(["main"]);
+		expect(await titles()).toEqual(["main"]);
+		expect(printed.lines).toBe(14);
+	});
 });
 
-test("the chosen patch was closed: refused until its file is open again, never another patch", () => {
-	close(main);
-	for (let i = 0; i < 3; i++) expect(create()).toEqual(REFUSED);
-	expect(execute("list_patches", {}).patches).toEqual([{ title: "other", path: "HD:/other.maxpat", target: false }]);
-	visit(other);
-	expect(create()).toEqual(REFUSED);
-	expect([other.boxes.length, errorLines]).toEqual([1, 14]);
-	const reopened = new FakePatcher("main", "HD:/main.maxpat");
-	windows = [bridge, reopened];
-	expect(create().context.patch).toBe("main");
-	expect(reopened.boxes.length).toBe(1);
-});
+describe("the level inside the target", () => {
+	test("is found again when Max read the file, or one command says that it is gone", async () => {
+		expect(await enter()).toEqual(["sub"]);
+		main.fill([subpatcher("sub", 60, box("button", 0))]);
+		expect(await context()).toMatchObject({ path: ["sub"], boxes: [{ maxclass: "button" }] });
+		main.fill([box("cycle~", 0)]);
+		expect(await refusedCreate()).toContain(GONE);
+		expect((await create()).path).toEqual([]);
+		expect(printed.lines).toBe(0);
+	});
 
-test("close_patch and open_patch keep the target locked to the file, and ask nothing of the closed patch", () => {
-	visit(other);
-	expect(execute("close_patch", {})).toEqual({ ok: true, path: "HD:/main.maxpat" });
-	expect(create()).toEqual(REFUSED);
-	execute("open_patch", { path: "HD:/new.maxpat" });
-	expect(create()).toEqual(REFUSED);
-	windows.push(new FakePatcher("new", "HD:/new.maxpat"));
-	expect(create().context.patch).toBe("new");
-	expect([other.boxes.length, errorLines]).toEqual([1, 0]);
-});
+	test("is found again two levels down, and in the file opened anew", async () => {
+		const deep = () => subpatcher("sub", 60, subpatcher("deep", 5, box("dac~", 0)));
+		main.fill([deep()]);
+		await enter();
+		expect(await enter()).toEqual(["sub", "deep"]);
+		main.fill([deep(), box("button", 0)]);
+		expect((await context()).path).toEqual(["sub", "deep"]);
+		main.close();
+		expect(await refusedCreate()).toContain(NOT_OPEN);
+		openWindow(new FakePatcher("main", "HD:/main.maxpat", [deep()]), extras);
+		expect((await create()).path).toEqual(["sub", "deep"]);
+	});
 
-test("following the focus: the patch the user was in, also of two new ones", () => {
-	const [one, two] = [new FakePatcher("Untitled"), new FakePatcher("Untitled")];
-	visit(one);
-	visit(two);
-	execute("select_patch", { title: null, path: null });
-	create();
-	create();
-	expect([one.boxes.length, two.boxes.length]).toEqual([0, 2]);
-	close(two);
-	expect(create()).toEqual(REFUSED);
-	visit(one);
-	expect(create().ok).toBe(true);
-	expect([one.boxes.length, errorLines]).toEqual([1, 14]);
-});
+	test("reading a patch says that the level is gone as an edit does, once", async () => {
+		await enter();
+		main.fill([box("cycle~", 0)]);
+		expect(await bridge.refused("get_context", {})).toContain(GONE);
+		expect((await context()).path).toEqual([]);
+	});
 
-test("a patch that is not the target closes without a line in the console", () => {
-	visit(other);
-	close(other);
-	visit(main);
-	expect(create().ok).toBe(true);
-	expect(errorLines).toBe(0);
+	test("the box moved: still there", async () => {
+		await enter();
+		const [, sub] = main.boxes;
+		if (sub) sub.rect = [400, 0, 450, 22];
+		expect((await context()).path).toEqual(["sub"]);
+		main.fill([subpatcher("sub", 400), subpatcher("old place", 60)]); // saved, and read again
+		expect((await context()).path).toEqual(["sub"]);
+	});
+
+	test("the box was deleted: another one in its place is not taken for it", async () => {
+		const [entered, twin] = [subpatcher("sub", 60), subpatcher("sub", 60)];
+		main.fill([entered, twin]);
+		await enter();
+		main.remove(entered);
+		expect(await refusedCreate()).toContain(GONE);
+		expect(twin.inside?.boxes).toEqual([]);
+	});
+
+	test("read again with two boxes that fit: neither is taken", async () => {
+		await enter();
+		main.fill([subpatcher("one", 60), subpatcher("two", 60)]);
+		expect(await bridge.refused("get_context", {})).toContain(GONE);
+	});
+
+	test("the user went to another patch: refused, and nothing is created anywhere", async () => {
+		await select(null);
+		await enter();
+		other.fill([subpatcher("sub", 60)]); // where the one in main is
+		visit(other);
+		const error = await refusedCreate();
+		expect(error).toContain(GONE);
+		expect(error).toContain('the top level of "other"');
+		const levels = [main, main.boxes[1]?.inside, other, other.boxes[0]?.inside];
+		expect(levels.map((level) => level?.boxes.length)).toEqual([2, 1, 1, 0]);
+		expect(await create()).toMatchObject({ patch: "other", path: [] });
+	});
+
+	test("the user went to another patch and came back: still inside", async () => {
+		await select(null);
+		await enter();
+		visit(other);
+		visit(main);
+		expect(await create()).toMatchObject({ patch: "main", path: ["sub"] });
+	});
 });

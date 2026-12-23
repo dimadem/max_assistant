@@ -1,10 +1,13 @@
 /**
- * Reading a patch, and telling patches apart.
+ * Reading a patch, and telling patches and boxes apart: with ===.
  *
- * Max reads a patch again by itself when its file changes on disk. The Patcher
- * stays and goes on answering; its boxes are others. Max gives the same Maxobj
- * for the same box every time (===), so a Maxobj kept from before that belongs
- * to no box any more (Max 9.2.2).
+ * In one [v8] Max gives the same Maxobj for a box and the same Patcher for a
+ * patcher every time, however it is reached (Max 9.2.2). Two things end that:
+ *  - Max reads the file of an open patch again, as it does by itself when the
+ *    file changes on disk: the Patcher stays, all its boxes are others. Of an
+ *    abstraction inside a patch the Patcher is another one, too.
+ *  - The object is put into a Global: from then on it is not === itself in the
+ *    script that did it (shared.ts holds none). Between two [v8]s it never is.
  */
 
 export interface PatchIdentity {
@@ -12,8 +15,6 @@ export interface PatchIdentity {
 	title: string;
 	/** Its file, as Patcher.filepath: "" when it was never saved */
 	path: string;
-	/** Its first box, `null` in an empty patch */
-	first: Maxobj | null;
 }
 
 /** An open patch, as it was when it was read. */
@@ -26,7 +27,7 @@ function cleanTitle(title: string): string {
 }
 
 export function read(p: Patcher): Patch {
-	return { p, title: cleanTitle(p.wind.title || p.name), path: p.filepath ?? "", first: p.firstobject };
+	return { p, title: cleanTitle(p.wind.title || p.name), path: p.filepath ?? "" };
 }
 
 /** Whether the patch is still there. Asking a closed one prints 14 lines of errors in the Max console, each time: ask once, then forget it. */
@@ -34,12 +35,7 @@ export function isOpen(p: Patcher): boolean {
 	return typeof p.filepath === "string";
 }
 
-/** The same box or the same file: the same patch. Two unsaved patches can have the same title; only while both are empty do they pass for one. */
-export function isSame(a: PatchIdentity, b: PatchIdentity): boolean {
-	if (a.first === b.first) return a.first !== null || (a.path === b.path && a.title === b.title);
-	return a.path !== "" && a.path === b.path;
-}
-
-export function samePatcher(a: Patcher, b: Patcher): boolean {
-	return a === b || (a.wind.title === b.wind.title && a.filepath === b.filepath);
+/** The same patch, also when it was closed and opened again in between: then its file says so. */
+export function isSame(a: Patch, b: Patch): boolean {
+	return a.p === b.p || (a.path !== "" && a.path === b.path);
 }

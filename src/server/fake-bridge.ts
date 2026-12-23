@@ -1,5 +1,5 @@
 /**
- * Test-only: a fake [max_assistant.bridge http]. It serves the endpoint the
+ * Test-only: a fake [max_assistant.bridge]. It serves the endpoint the
  * real bridge serves (src/bridge/http.ts) — POST 127.0.0.1:<port>/command,
  * header x-bridge-token, body { type, ...params } — on any free port, and
  * answers every command with `answer(body)`; a promise that never settles is a

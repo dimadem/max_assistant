@@ -13,7 +13,7 @@ import type { Connection, PatchContext } from "./patch.ts";
  * Version of the bridge and of this contract. The bridge writes it to
  * .bridge.json; the server sends nothing to a bridge of another version.
  */
-export const BRIDGE_VERSION = 41;
+export const BRIDGE_VERSION = 42;
 
 /** What the bridge writes to .bridge.json. */
 export interface BridgeInfo {
@@ -21,14 +21,21 @@ export interface BridgeInfo {
 	version: number;
 }
 
-export type Atom = string | number;
 export type BoxKind = "object" | "message" | "comment";
 
-/** A box ready for v8: tokenised atoms + the original text (shown for message boxes). */
 export interface BoxSpec {
 	box: BoxKind;
-	atoms: Atom[];
+	/** What a user would type into the box, for Max to read */
 	text: string;
+}
+
+/** A box to create. */
+interface NewBox extends BoxSpec {
+	/** What `connections` call it, and its id, with a number added when that is taken; `null`: named after the kind of box */
+	name: string | null;
+	/** `null`: placed by signal flow, below what is on the level */
+	x: number | null;
+	y: number | null;
 }
 
 /** One line of the Max console. `message` covers warnings and plain posts: [console] only documents how to tell errors apart. */
@@ -48,18 +55,18 @@ export interface AudioLevel {
 	rms: number;
 }
 
-/** A fragment object that was not created: its local `name` and why. */
+/** A box that was not created: the `name` it was to have, and why. */
 export interface FailedObject {
-	name: string;
+	name: string | null;
 	error: string;
 }
 
-/** A fragment patchcord that was not made, as it was asked for, and why. */
+/** A patchcord that was not made, as it was asked for, and why. */
 interface FailedConnection extends Connection {
 	error: string;
 }
 
-export interface FragmentFailures {
+interface Failures {
 	objects: FailedObject[];
 	connections: FailedConnection[];
 }
@@ -113,6 +120,12 @@ interface Snapshot {
 	context: PatchContext;
 }
 
+/**
+ * Commands on a level — get_context, those that edit, open_ and close_subpatcher —
+ * act on the one the caller saw. When that subpatcher is gone, or another patch
+ * is the target now, one of them fails and does nothing; the level is then the
+ * top of the target.
+ */
 export interface BridgeCommands {
 	get_context: { params: Empty; result: { context: PatchContext; note: string | null } };
 	/**
@@ -142,7 +155,7 @@ export interface BridgeCommands {
 	get_audio: { params: Empty; result: { metering: boolean; dsp: boolean } };
 	/** Asks Max to turn audio on or off. Max does it about 0.1 s later: get_audio then shows the state reached. */
 	set_audio: { params: { on: boolean }; result: Nothing };
-	/** With Max in front, every patch window. In the background, those behind the bridge's own window, those known from before that are still open, and the one the bridge opened. */
+	/** With Max in front, every patch window. In the background, those known from before that are still open, the one the bridge opened, and all behind any of these or behind the bridge's own window. */
 	list_patches: { params: Empty; result: { patches: OpenPatch[] } };
 	/** Lock edits to one open patch: the one of the file `path`, or with `path` null the one titled `title`. Both `null`: go back to following the focused window. */
 	select_patch: { params: { title: string | null; path: string | null }; result: { patches: OpenPatch[] } };
@@ -187,26 +200,17 @@ export interface BridgeCommands {
 	open_subpatcher: { params: { id: string }; result: Snapshot };
 	/** Go up one level. */
 	close_subpatcher: { params: Empty; result: Snapshot };
-	create_object: {
-		params: BoxSpec & { x: number; y: number; varname: string | null };
-		result: Snapshot & { id: string; maxclass: string };
+	/** `connections` name a box of `objects`, or one that is there by its id. Succeeds even when some items fail: those are listed in `failed`. */
+	create_objects: {
+		params: { objects: NewBox[]; connections: Connection[] };
+		result: Snapshot & { objects: { name: string | null; id: string }[]; connected: number; failed: Failures };
 	};
 	connect_objects: { params: Connection; result: Snapshot };
 	disconnect_objects: { params: Connection; result: Snapshot };
 	delete_object: { params: { id: string }; result: Snapshot };
-	/** Succeeds even when some items fail: those are listed in `failed`. */
-	create_fragment: {
-		params: { objects: (BoxSpec & { name: string; x: number; y: number })[]; connections: Connection[] };
-		result: Snapshot & { objects: { name: string; id: string }[]; connected: number; failed: FragmentFailures };
-	};
 }
 export type BridgeCommand = keyof BridgeCommands;
-export type BridgeMutation =
-	| "create_object"
-	| "connect_objects"
-	| "disconnect_objects"
-	| "delete_object"
-	| "create_fragment";
+export type BridgeMutation = "create_objects" | "connect_objects" | "disconnect_objects" | "delete_object";
 
 /** The command did not run (or was refused); nothing else is sent. */
 export interface BridgeFailure {

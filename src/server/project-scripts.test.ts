@@ -163,8 +163,9 @@ describe("refused", () => {
 		refused([...texts, ...more], "Quotes, backslashes, commas and semicolons");
 	});
 
-	test("a NUL does not hide the rest of the text", () => {
-		refused(["node.script dmx.js\0@node_bin_path /bin/sh"], "@node_bin_path is not allowed");
+	test("no kind of space or control character hides the rest of the text", () => {
+		for (const space of ["\0", "\n", "\t", "\u00a0", "\u2028"])
+			refused([`node.script dmx.js${space}@node_bin_path /bin/sh`], "@node_bin_path is not allowed");
 	});
 });
 
@@ -177,7 +178,7 @@ const bridge = serveFakeBridge(infoPath, (body) => {
 	asked.push(cmd.type);
 	const context = { patch: "main", path: [], boxes: [], connections: [] };
 	if (cmd.type === "get_files") return patch ? { ok: true, ...filesOf(patch) } : { ok: false, error: "no patch" };
-	if (cmd.type !== "create_fragment") return { ok: true, context, note: null };
+	if (cmd.type !== "create_objects") return { ok: true, context, note: null };
 	created = cmd.objects.map(({ text }) => text);
 	const objects = cmd.objects.map(({ name }) => ({ name, id: name }));
 	return { ok: true, objects, connected: 0, failed: { objects: [], connections: [] }, context };
@@ -208,6 +209,11 @@ describe("refusals", () => {
 			null,
 		]);
 		expect(asked).toEqual([]);
+	});
+
+	test("a class written in Max's own way is still a script box", async () => {
+		for (const error of await ask(['"v8" dmx.js', "v\\8 dmx.js", '"v8"dmx.js'], true))
+			expect(error).toStartWith("Quotes, backslashes");
 	});
 
 	test("without the switch every script is refused, and nothing is asked", async () => {
@@ -251,7 +257,7 @@ describe("MAX_ALLOW_SCRIPTS", () => {
 			{ name: "bad", text: "node.script link.js @autostart 1" },
 			{ name: "gain", text: "*~ 0.5" },
 		];
-		send({ id: 2, method: "tools/call", params: { name: "create_patch_fragment", arguments: { objects } } });
+		send({ id: 2, method: "tools/call", params: { name: "create_objects", arguments: { objects } } });
 		let output = "";
 		for await (const text of server.stdout.pipeThrough(new TextDecoderStream())) {
 			output += text;
@@ -266,7 +272,7 @@ describe("MAX_ALLOW_SCRIPTS", () => {
 		throw new Error("the MCP server closed its output");
 	}
 
-	test("1 and true let the project's scripts through; the other boxes of the fragment are built either way", async () => {
+	test("1 and true let the project's scripts through; the other boxes are built either way", async () => {
 		for (const on of ["1", "true"]) {
 			expect((await build(on)).failed.objects.map(({ name }) => name)).toEqual(["bad"]);
 			expect(created).toEqual(["v8 dmx.js", "*~ 0.5"]);

@@ -1,16 +1,29 @@
 /**
- * Stable ids. Objects without a varname get `obj-<n>` ids that live as long
- * as the object and are never reused — not on another level, in another patch
- * or after Max read the patch from its file again either: an id the caller got
- * before finds nothing then, instead of another object.
+ * Stable ids. A box with a varname has that as its id. The others get
+ * `obj-<n>`, which lives as long as the box and is never given twice — not on
+ * another level, in another patch or after Max read the patch from its file
+ * again either: an id the caller got before finds nothing then, instead of
+ * another box. A varname can look like that too ("obj-13"): it is never given
+ * to another box of its level.
  */
 
-let given = new Map<Maxobj, string>(); // the ids of the level read last
+let given = new Map<Maxobj, string>(); // the boxes without a varname, of the level read last
 let count = 0;
 
-/** The objects of a level with their ids. */
-export function identify(objs: Maxobj[]): { obj: Maxobj; id: string }[] {
-	const listed = objs.map((obj) => ({ obj, id: obj.varname || (given.get(obj) ?? `obj-${++count}`) }));
-	given = new Map(listed.filter(({ obj }) => !obj.varname).map(({ obj, id }) => [obj, id]));
-	return listed;
+/** The boxes of a level with their ids. */
+export function identify(boxes: Maxobj[]): Map<Maxobj, string> {
+	const names = new Set(boxes.map((box) => box.varname));
+	const unnamed = boxes.filter((box) => !box.varname);
+	const free = (): string => {
+		do count++;
+		while (names.has(`obj-${count}`));
+		return `obj-${count}`;
+	};
+	given = new Map(
+		unnamed.map((box) => {
+			const id = given.get(box);
+			return [box, id && !names.has(id) ? id : free()];
+		}),
+	);
+	return new Map(boxes.map((box) => [box, given.get(box) ?? box.varname]));
 }

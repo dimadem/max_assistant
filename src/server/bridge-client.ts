@@ -29,7 +29,7 @@ const MAY_HAVE_RUN = "The command may have run all the same: read the patch befo
 
 // A bridge without the abstraction around it has no console tap and no meters.
 export const bareBridge = (cannot: string) =>
-	`This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge, or [max_assistant.bridge http] in the patch).`;
+	`This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge, or [max_assistant.bridge] in the patch).`;
 
 /** .bridge.json; `null` when there is none or it is not a bridge's. `version` is `null` in that of a bridge before 41. */
 function readInfo(path: string): { port: number; version: number | null } | null {

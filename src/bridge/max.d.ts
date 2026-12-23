@@ -84,18 +84,16 @@ declare class Patcher {
 	/** The box that holds this patcher; `null` for a top-level one */
 	readonly box: Maxobj | null;
 	readonly parentpatcher: Patcher | null;
-	/** `null` in an empty patcher */
-	readonly firstobject: Maxobj | null;
 	/** Calls `fn` with every box of this patcher. The bridge returns true from it; the reference does not say what the value does. */
 	apply(fn: (obj: Maxobj) => boolean): void;
 	/** `null` when no box has this name */
 	getnamed(name: string): Maxobj | null;
 	/**
-	 * The reference has `classname: string, ...args: any[]`. The bridge passes
-	 * the atoms of a box as the user wrote them, and the first can be a number.
-	 * An unknown class gives a box of maxclass "jbogus".
+	 * The reference has `classname: string, ...args: any[]`. One string with the
+	 * whole text of a box works too: Max reads it as when it is typed. An unknown
+	 * class gives a box of maxclass "jbogus".
 	 */
-	newdefault(left: number, top: number, ...classnameAndArgs: (string | number)[]): Maxobj;
+	newdefault(left: number, top: number, text: string, ...args: string[]): Maxobj;
 	remove(object: Maxobj): void;
 	connect(fromObj: Maxobj, outlet: number, toObj: Maxobj, inlet: number): void;
 	disconnect(fromObj: Maxobj, outlet: number, toObj: Maxobj, inlet: number): void;

@@ -482,7 +482,7 @@
 					"saved_object_attributes": {
 						"parameter_enable": 0
 					},
-					"text": "v8 max_assistant.bridge.js #1 #2",
+					"text": "v8 max_assistant.bridge.js #1",
 					"textfile": {
 						"filename": "max_assistant.bridge.js",
 						"flags": 0,

@@ -19,7 +19,7 @@ export function registerPrompts(server: McpServer): void {
 		},
 		({ description }) =>
 			userPrompt(
-				`In my current Max patch, build: ${description}\n\nRead the patch first, look up every object you're unsure about (search_objects / get_object_docs / search_guide), build it with create_patch_fragment, fix all warnings, then tell me how to test it.`,
+				`In my current Max patch, build: ${description}\n\nRead the patch first, look up every object you're unsure about (search_objects / get_object_docs / search_guide), build it with create_objects, fix all warnings, then tell me how to test it.`,
 			),
 	);
 

@@ -49,7 +49,7 @@ const UNSAVED = "Edits in Max that are not saved would be lost: demo.maxpat";
 // Tests set `audio`.
 interface Command {
 	type: string;
-	objects: { name: string }[];
+	objects: { name: string | null; text: string; x: number | null }[];
 	connections: object[];
 	title: string | null;
 	path: string | null;
@@ -99,16 +99,19 @@ function answer(cmd: Command): object {
 		case "set_audio":
 			audio.switching = 2;
 			return { ok: true };
-		case "create_fragment":
+		case "disconnect_objects":
+		case "delete_object":
+			return { ok: true, context: inside };
+		case "create_objects":
 			return {
 				ok: true,
-				objects: cmd.objects.map((o) => ({ name: o.name, id: o.name })),
+				objects: cmd.objects.map((o) => ({ name: o.name, id: o.name ?? "mcp" })),
 				connected: 0,
 				failed: { objects: [], connections: cmd.connections.map((c) => ({ ...c, error: REFUSED_CORD })) },
 				context,
 			};
 		default:
-			return { ok: true, id: "new", maxclass: "newobj", context };
+			return { ok: false, error: `unknown command: ${cmd.type}` };
 	}
 }
 const infoPath = join(mkdtempSync(join(tmpdir(), "mcp-")), ".bridge.json");
@@ -127,17 +130,37 @@ afterAll(() => {
 	bridge.stop();
 });
 
-test("create_object refuses an object that runs code without asking Max", async () => {
+test("create_objects sends the text as it is, asks nothing first, and says where the boxes went", async () => {
 	seen.length = 0;
-	const { isError, text } = await call("create_object", { text: "v8 evil.js", x: 0, y: 0 });
-	expect(isError).toBe(true);
-	expect(text).toContain("add this object to the patch by hand");
-	expect(seen).toEqual([]);
+	const objects = [{ text: "scale 0 127 0. 1.", name: "map", x: 5 }, { text: "message 0. $1, bang" }];
+	const { isError, text } = await call("create_objects", { objects });
+	expect(isError).toBe(false);
+	expect(JSON.parse(text)).toEqual({
+		ok: true,
+		patch: "demo",
+		path: [],
+		objects: [
+			{ name: "map", id: "map" },
+			{ name: null, id: "mcp" },
+		],
+		connected: 0,
+		failed: { objects: [], connections: [] },
+	});
+	expect(seen).toMatchObject([
+		{
+			type: "create_objects",
+			objects: [
+				{ box: "object", text: "scale 0 127 0. 1.", name: "map", x: 5, y: null },
+				{ box: "message", text: "0. $1, bang", name: null, x: null, y: null },
+			],
+			connections: [],
+		},
+	]);
 });
 
-test("create_patch_fragment refuses only the code box and builds the rest", async () => {
+test("create_objects refuses only the code box and builds the rest", async () => {
 	seen.length = 0;
-	const { isError, text } = await call("create_patch_fragment", {
+	const { isError, text } = await call("create_objects", {
 		objects: [
 			{ name: "code", text: "node.script evil.js" },
 			{ name: "gain", text: "*~ 0.5" },
@@ -146,29 +169,35 @@ test("create_patch_fragment refuses only the code box and builds the rest", asyn
 	expect(isError).toBe(true);
 	expect(JSON.parse(text)).toMatchObject({
 		error: "1 item(s) failed — see failed",
+		patch: "demo",
+		path: [],
 		objects: [{ name: "gain", id: "gain" }],
 		failed: { objects: [{ name: "code", error: expect.stringContaining("by hand") }], connections: [] },
 	});
-	const sent = seen.find((c) => c.type === "create_fragment");
-	expect(sent?.objects.map((o) => o.name)).toEqual(["gain"]);
+	expect(seen.map((c) => c.objects.map((o) => o.name))).toEqual([["gain"]]);
 });
 
-test("create_patch_fragment with every box refused and no connections never reaches Max", async () => {
+test("create_objects with every box refused, or with nothing to do, never reaches Max", async () => {
 	seen.length = 0;
-	const { isError, text } = await call("create_patch_fragment", {
-		objects: [
-			{ name: "a", text: "js evil.js" },
-			{ name: "b", text: "mxj Evil" },
-		],
+	const { isError, text } = await call("create_objects", {
+		objects: [{ text: "js evil.js" }, { name: "b", text: "mxj Evil" }],
 	});
 	expect(isError).toBe(true);
 	expect(JSON.parse(text)).toMatchObject({
 		error: "2 item(s) failed — see failed",
-		objects: [],
-		connected: 0,
-		failed: { objects: [{ name: "a" }, { name: "b" }], connections: [] },
+		failed: { objects: [{ name: null }, { name: "b" }], connections: [] },
+	});
+	expect(await call("create_objects", {})).toEqual({
+		isError: true,
+		text: "Nothing to create: give `objects`, `connections` or both.",
 	});
 	expect(seen).toEqual([]);
+});
+
+test("disconnect_objects and delete_object say which level of which patch they changed", async () => {
+	const there = { isError: false, text: JSON.stringify({ ok: true, patch: "demo", path: ["voice"] }) };
+	expect(await call("disconnect_objects", { from: "osc", outlet: 0, to: "out", inlet: 0 })).toEqual(there);
+	expect(await call("delete_object", { id: "in" })).toEqual(there);
 });
 
 // The hints are read from Max's own reference pages.
@@ -188,8 +217,8 @@ test("connect_objects: no ports when an end does not exist", async () => {
 	expect({ isError, text }).toEqual({ isError: true, text: REFUSED_CORD });
 });
 
-withMax("create_patch_fragment: refused cords are structured and hinted", async () => {
-	const { isError, text } = await call("create_patch_fragment", {
+withMax("create_objects: refused cords are structured and hinted", async () => {
+	const { isError, text } = await call("create_objects", {
 		objects: [{ name: "osc", text: "cycle~ 440" }],
 		connections: [{ from: "osc", outlet: 1, to: "out", inlet: 0 }],
 	});

@@ -3,7 +3,10 @@
  * lines arrive as `console_line` / `console_error_type` messages (console.ts).
  */
 
-import type { Atom, ConsoleEntry } from "../shared/bridge-contract.ts";
+import type { ConsoleEntry } from "../shared/bridge-contract.ts";
+
+/** An argument of a Max message */
+export type Atom = string | number;
 
 interface Line {
 	seq: number;
