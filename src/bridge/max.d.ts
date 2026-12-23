@@ -1,12 +1,13 @@
 /**
  * Max's JavaScript API for [v8], Max 9.2 — only what the bridge uses.
  *
- * Declared from reference/Max9-JS-API-en.pdf and corrected by what Max 9.2.1
- * returns (read in a live patch): where the reference says `undefined`, or
- * names no absent value at all, Max returns `null`; its booleans are 0 or 1;
- * message arguments (`any` in the reference) are Max atoms. `require`, the
- * "http" module and the properties of a Global are not in the reference: they
- * are declared as the bridge relies on them.
+ * Declared from Cycling '74's JS API reference for Max 9
+ * (https://docs.cycling74.com) and corrected by what Max 9.2.1 returns (read in
+ * a live patch): where the reference says `undefined`, or names no absent value
+ * at all, Max returns `null`; its booleans are 0 or 1; message arguments (`any`
+ * in the reference) are Max atoms. `require`, the "http" module and the
+ * properties of a Global are not in the reference: they are declared as the
+ * bridge relies on them.
  */
 
 // --- jsthis: the [v8] object. In global code it is `this` and `globalThis`
@@ -27,7 +28,6 @@ declare var max: Max;
 
 /** Prints to the Max console (no line break of its own). */
 declare function post(...args: (string | number)[]): void;
-declare function outlet(n: number, ...args: (string | number)[]): void;
 /** Sends `selector` to the receivers named `objectName`. */
 declare function messnamed(objectName: string, selector: string): void;
 

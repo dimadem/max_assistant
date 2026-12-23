@@ -33,6 +33,9 @@ CLAUDE.md
 # IntelliJ based IDEs
 .idea
 
+# local copies of the Max PDFs: Cycling '74 does not allow reproducing them
+reference/
+
 # Finder (MacOS) folder config
 .DS_Store
 .bridge.json

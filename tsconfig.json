@@ -1,7 +1,7 @@
 {
 	"compilerOptions": {
 		// Environment
-		"lib": ["ESNext", "DOM", "DOM.Iterable"],
+		"lib": ["ESNext", "DOM"],
 		"types": ["bun-types"],
 		"target": "ESNext",
 		"module": "Preserve",
@@ -35,5 +35,5 @@
 	// src/bridge runs in Max's [v8] and has its own src/bridge/tsconfig.json
 	// (other globals). Its tests run under Bun and are checked here, together
 	// with the modules they import: those that don't touch Max.
-	"include": ["scripts", "src/shared", "src/server", "src/chat", "src/bridge/**/*.test.ts"]
+	"include": ["scripts", "src/shared", "src/server", "src/bridge/**/*.test.ts"]
 }

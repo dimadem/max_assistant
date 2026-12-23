@@ -3,10 +3,10 @@
 	"displayname": "Max Assistant",
 	"version": "0.2.0",
 	"author": "Dima Dem",
-	"description": "Let Claude read and build Max patches: an MCP bridge on [v8] (for Claude Desktop / Claude Code) and a chat panel inside Max. The MCP server runs under Node or Bun; the chat needs the claude CLI.",
+	"description": "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max: an MCP server and its bridge on [v8]. The server runs under Node or Bun.",
 	"tags": ["ai", "mcp", "assistant", "scripting"],
 	"website": "https://github.com/dimadem/max_assistant",
-	"homepatcher": "Max Assistant Chat.maxpat",
+	"homepatcher": "Max Assistant Bridge.maxpat",
 	"max_version_min": "9.2.0",
 	"max_version_max": "none"
 }

@@ -336,9 +336,6 @@
   function rememberText(varname, text) {
     knownText.set(varname, text);
   }
-  function forgetTexts() {
-    knownText.clear();
-  }
   function isSelected(obj) {
     try {
       return obj.selected === 1;
@@ -432,7 +429,8 @@
           lastFocused = remember(top);
         openPatches = patchWindows(front.wind, hosts);
       }
-      reportTarget(false);
+      if (isStandalone())
+        forgetClosed();
     } catch {}
   });
   function trackFocus() {
@@ -441,29 +439,6 @@
   }
   function stopTracking() {
     focusTracker.cancel();
-  }
-  var reported = "";
-  function reportTarget(force) {
-    const e = pickEntry();
-    const state = JSON.stringify({
-      name: e ? e.title : isStandalone() ? "" : cleanTitle(ownTop().name),
-      pinned: !!pinned,
-      embedded: !isStandalone()
-    });
-    if (force || state !== reported) {
-      reported = state;
-      outlet(0, "target", state);
-    }
-  }
-  function pin() {
-    const e = pickEntry();
-    if (e && isStandalone())
-      pinned = e;
-    reportTarget(true);
-  }
-  function unpin() {
-    pinned = null;
-    reportTarget(true);
   }
   function lock(entry) {
     pinned = entry;
@@ -528,9 +503,6 @@
         e.sentinel = sentinel;
     }
   }
-  function forgetCreated() {
-    createdTarget = null;
-  }
 
   // src/bridge/mutations.ts
   function isBogus(obj) {
@@ -572,23 +544,23 @@
       rememberText(id, spec.text);
     return { ok: true, id, obj, maxclass: obj.maxclass };
   }
-  function hasCord(src, outlet2, dst, inlet) {
-    return src.patchcords.outputs.some((c) => c.srcoutlet === outlet2 && c.dstinlet === inlet && sameObj(c.dstobject, dst));
+  function hasCord(src, outlet, dst, inlet) {
+    return src.patchcords.outputs.some((c) => c.srcoutlet === outlet && c.dstinlet === inlet && sameObj(c.dstobject, dst));
   }
-  function connectObjs(level, src, outlet2, dst, inlet) {
-    if (typeof outlet2 !== "number" || outlet2 < 0)
-      return `invalid outlet ${outlet2}`;
+  function connectObjs(level, src, outlet, dst, inlet) {
+    if (typeof outlet !== "number" || outlet < 0)
+      return `invalid outlet ${outlet}`;
     if (typeof inlet !== "number" || inlet < 0)
       return `invalid inlet ${inlet}`;
-    if (hasCord(src, outlet2, dst, inlet))
+    if (hasCord(src, outlet, dst, inlet))
       return null;
     try {
-      level.connect(src, outlet2, dst, inlet);
+      level.connect(src, outlet, dst, inlet);
     } catch (e) {
       return `connect failed: ${e}`;
     }
-    if (!hasCord(src, outlet2, dst, inlet)) {
-      return `Max refused the cord (outlet ${outlet2} or inlet ${inlet} doesn't exist, or a signal outlet → control-only inlet). Check ports with get_object_docs.`;
+    if (!hasCord(src, outlet, dst, inlet)) {
+      return `Max refused the cord (outlet ${outlet} or inlet ${inlet} doesn't exist, or a signal outlet → control-only inlet). Check ports with get_object_docs.`;
     }
     return null;
   }
@@ -706,7 +678,6 @@
         lock(titled);
       }
       leaveTo("");
-      reportTarget(true);
       return { ok: true, patches: listPatches() };
     },
     open_subpatcher(cmd) {
@@ -900,24 +871,16 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   }
 
   // src/bridge/bridge.ts
-  var VERSION = "v37";
+  var VERSION = "v38";
   globalThis.autowatch = 1;
   globalThis.inlets = 1;
-  globalThis.outlets = 1;
+  globalThis.outlets = 0;
   post(`max_assistant.bridge ${VERSION} loaded
 `);
   trackFocus();
   loadbang();
   if (jsarguments.indexOf("http") > 0)
     startHttp();
-  function report() {
-    reportTarget(true);
-  }
-  function reset() {
-    forgetCreated();
-    leaveTo("");
-    forgetTexts();
-  }
   function notifydeleted() {
     stopTracking();
     stopOwnHttp();
@@ -931,10 +894,6 @@ ${e instanceof Error ? e.stack ?? "" : ""}
     console_error_type,
     console_line,
     loadbang,
-    notifydeleted,
-    pin,
-    report,
-    reset,
-    unpin
+    notifydeleted
   });
 })();

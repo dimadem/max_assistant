@@ -20316,8 +20316,8 @@ function packageRoot(from) {
 // src/server/bridge-client.ts
 var PROJECT_ROOT = packageRoot(dirname2(fileURLToPath(import.meta.url)));
 var BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join2(PROJECT_ROOT, ".bridge.json");
-var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge (or Max Assistant Chat).";
-var bareBridge = (cannot) => `This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge / Chat, or [max_assistant.bridge http] in the patch).`;
+var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge.";
+var bareBridge = (cannot) => `This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge, or [max_assistant.bridge http] in the patch).`;
 async function callBridge(infoPath, type, params) {
   try {
     const info = JSON.parse(readFileSync(infoPath, "utf-8"));

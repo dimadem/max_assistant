@@ -8,7 +8,7 @@ import type { Handlers, Outcome } from "./handler.ts";
 import { isStandalone } from "./host.ts";
 import { currentLevel, enter, isSubpatcher, leave, leaveTo, sameLevel } from "./location.ts";
 import { resolveById, snapshot } from "./snapshot.ts";
-import { knownPatches, listPatches, lock, pickTarget, reportTarget } from "./target.ts";
+import { knownPatches, listPatches, lock, pickTarget } from "./target.ts";
 
 const NO_PATCH = "No patch window found besides the assistant. A new one will be opened on the first edit.";
 
@@ -41,7 +41,6 @@ export const navigation: Handlers<
 			lock(titled);
 		}
 		leaveTo(""); // a chosen patch starts at its top level
-		reportTarget(true);
 		return { ok: true, patches: listPatches() };
 	},
 

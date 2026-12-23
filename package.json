@@ -3,14 +3,10 @@
 	"type": "module",
 	"private": true,
 	"scripts": {
-		"dev": "bun run src/chat/chat.ts",
-		"dev:ui": "bun run scripts/ui-server.ts",
-		"build": "bun run build:bridge && bun run build:chat && bun run build:mcp && bun run build:ui",
+		"build": "bun run build:bridge && bun run build:mcp",
 		"build:bridge": "bun build src/bridge/bridge.ts --outfile javascript/max_assistant.bridge.js --format iife --packages external",
-		"build:chat": "bun build src/chat/chat.ts --outfile code/max_assistant.chat.js --target node --external max-api",
 		"build:mcp": "bun build src/server/mcp-server.ts --outfile code/mcp-server.js --target node",
 		"build:mcpb": "bun run build:mcp && bun run scripts/build-mcpb.ts",
-		"build:ui": "bun build src/chat/ui/app.ts --outfile ui/app.js --target browser --format iife",
 		"mcp": "bun run src/server/mcp-server.ts",
 		"format": "bunx biome format --write",
 		"lint": "bunx biome lint --write",
@@ -22,7 +18,6 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.4.11",
-		"@types/max-api": "^2.0.3",
 		"bun-types": "^1.3.13",
 		"knip": "^6.7.0",
 		"typescript": "^6.0.3"
@@ -31,7 +26,6 @@
 		"entry": [
 			"src/bridge/bridge.ts",
 			"src/bridge/max.d.ts",
-			"src/chat/ui/app.ts",
 			"src/**/*.test.ts"
 		],
 		"project": [

@@ -12,7 +12,7 @@ export interface Entry {
 	sentinel: Maxobj | null;
 }
 
-export function cleanTitle(title: string): string {
+function cleanTitle(title: string): string {
 	return title.replace(/\s*\((unlocked|presentation|locked)\)\s*$/i, "");
 }
 

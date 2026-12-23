@@ -14,12 +14,11 @@ const PROJECT_ROOT = packageRoot(dirname(fileURLToPath(import.meta.url)));
 // Overridable for tests so they never touch the live bridge file.
 export const BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join(PROJECT_ROOT, ".bridge.json");
 
-const NOT_RUNNING =
-	"The Max bridge is not running. In Max, open Extras > Max Assistant Bridge (or Max Assistant Chat).";
+const NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge.";
 
 // A bridge without the abstraction around it has no console tap and no meters.
 export const bareBridge = (cannot: string) =>
-	`This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge / Chat, or [max_assistant.bridge http] in the patch).`;
+	`This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge, or [max_assistant.bridge http] in the patch).`;
 
 export async function callBridge<K extends BridgeCommand>(
 	infoPath: string,

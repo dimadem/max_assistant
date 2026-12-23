@@ -5,7 +5,7 @@
  *   a bpatcher → edit that top-level patch, hiding and protecting the hosting
  *   box.
  * Standalone (`standalone` argument, the abstraction typed straight into a
- *   patch opened as its own window — the Extras patchers) → edit the most
+ *   patch opened as its own window — the Extras patcher) → edit the most
  *   recently focused OTHER patcher window (target.ts).
  */
 
@@ -30,7 +30,7 @@ export function ownTop(): Patcher {
 
 // The [v8]'s patcher is the abstraction and its parent the patch the abstraction
 // was typed into. Only when that patch is a window of its own is the bridge
-// standalone: an Extras patcher hosted in a bpatcher is embedded there, and so
+// standalone: the Extras patcher hosted in a bpatcher is embedded there, and so
 // is a bare [v8].
 export function isStandalone(): boolean {
 	const host = globalThis.patcher.parentpatcher;
@@ -47,9 +47,9 @@ export function hostBox(): Maxobj | null {
 }
 
 // Every bridge registers the patch that hosts it in the shared Global, so that
-// no bridge takes the host of another (both Extras patchers open) for the
-// user's patch. The sentinel of such an entry is the [v8] box: valid for as
-// long as that bridge runs.
+// no bridge takes the host of another (the Extras patcher, a patch with an
+// embedded bridge) for the user's patch. The sentinel of such an entry is the
+// [v8] box: valid for as long as that bridge runs.
 let ownHost: Entry | null = null;
 
 export function bridgeHosts(): Entry[] {

@@ -1,15 +1,15 @@
 /**
  * The patch the bridge edits. Embedded: the patch it sits in. Standalone: the
- * patcher window the user focused last or the one locked with 📌 /
- * select_patch; a new one is opened only when a mutation needs it.
+ * patcher window the user focused last or the one locked with select_patch; a
+ * new one is opened only when a mutation needs it.
  */
 
-import { alive, cleanTitle, type Entry, remember } from "./entry.ts";
+import { alive, type Entry, remember } from "./entry.ts";
 import { bridgeHosts, isHost, isStandalone, ownTop, topLevel } from "./host.ts";
 
 let createdTarget: Entry | null = null; // window we opened ourselves
 let lastFocused: Entry | null = null; // last patch window the user was in (not one that hosts a bridge)
-let pinned: Entry | null = null; // patch locked via 📌 or select_patch — wins over focus
+let pinned: Entry | null = null; // patch locked with select_patch — wins over focus
 let openPatches: Entry[] = []; // the other patch windows, as of the last tick with Max in front
 
 // The top-level patcher windows from `wind` to the back of Max's window list,
@@ -24,9 +24,9 @@ function patchWindows(wind: Wind, hosts: Entry[]): Entry[] {
 	return entries;
 }
 
-// max.frontpatcher is null while commands arrive (e.g. while Claude Desktop
-// or the chat's jweb has focus), and the window list can only be walked
-// backwards from a window, so remember the user's patches as they work.
+// max.frontpatcher is null while commands arrive (the agent's window has
+// focus, not Max), and the window list can only be walked backwards from a
+// window, so remember the user's patches as they work.
 // Every 150 ms: read the windows (always live) and check sentinels only.
 const focusTracker = new Task(() => {
 	try {
@@ -37,7 +37,7 @@ const focusTracker = new Task(() => {
 			if (!isHost(top, hosts)) lastFocused = remember(top);
 			openPatches = patchWindows(front.wind, hosts);
 		}
-		reportTarget(false);
+		if (isStandalone()) forgetClosed();
 	} catch {
 		// a window closing mid-tick — the next tick sees a consistent state
 	}
@@ -52,34 +52,7 @@ export function stopTracking(): void {
 	focusTracker.cancel();
 }
 
-let reported = "";
-
-// force: send even when nothing changed since the last report.
-export function reportTarget(force: boolean): void {
-	const e = pickEntry();
-	const state = JSON.stringify({
-		name: e ? e.title : isStandalone() ? "" : cleanTitle(ownTop().name),
-		pinned: !!pinned,
-		embedded: !isStandalone(),
-	});
-	if (force || state !== reported) {
-		reported = state;
-		outlet(0, "target", state);
-	}
-}
-
-export function pin(): void {
-	const e = pickEntry();
-	if (e && isStandalone()) pinned = e;
-	reportTarget(true);
-}
-
-export function unpin(): void {
-	pinned = null;
-	reportTarget(true);
-}
-
-/** Lock the target to a known patch, or with `null` follow the focused window again. Reports nothing. */
+/** Lock the target to a known patch, or with `null` follow the focused window again. */
 export function lock(entry: Entry | null): void {
 	pinned = entry;
 }
@@ -157,9 +130,4 @@ export function refreshEntries(target: Patcher): void {
 	for (const e of [pinned, lastFocused, createdTarget, ...openPatches]) {
 		if (e?.title === title) e.sentinel = sentinel;
 	}
-}
-
-/** Forgets the patch the bridge opened; lastFocused and pinned are kept: they follow the user. */
-export function forgetCreated(): void {
-	createdTarget = null;
 }

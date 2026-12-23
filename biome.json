@@ -7,7 +7,7 @@
 	},
 	"files": {
 		"ignoreUnknown": false,
-		"includes": ["**", "!javascript/max_assistant.bridge.js"]
+		"includes": ["**", "!javascript/max_assistant.bridge.js", "!code/mcp-server.js"]
 	},
 	"formatter": {
 		"enabled": true,

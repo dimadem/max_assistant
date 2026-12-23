@@ -30,18 +30,15 @@
 						33.0
 					],
 					"linecount": 2,
-					"text": "MCP bridge for Claude (Max 9.2+). Keep this window open; click the patch you want edited, then ask Claude."
+					"text": "MCP bridge for AI agents (Max 9.2+). Keep this window open; click the patch you want edited, then ask your agent."
 				}
 			},
 			{
 				"box": {
 					"id": "obj-bridge",
 					"maxclass": "newobj",
-					"numinlets": 1,
-					"numoutlets": 1,
-					"outlettype": [
-						""
-					],
+					"numinlets": 0,
+					"numoutlets": 0,
 					"patching_rect": [
 						30.0,
 						80.0,

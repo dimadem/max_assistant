@@ -1,19 +1,14 @@
 # Max Assistant
 
-A Max Package that lets Claude read and build Max patches: an MCP bridge on
-`[v8]` for Claude Desktop / Claude Code, and a chat panel inside Max.
+A Max Package and an MCP server that let any MCP agent — Claude Code, Codex,
+Claude Desktop — read and build patches in a running Max.
 
 ## Overview
 
-The package adds two patchers to Max's **Extras** menu:
-
-- **Max Assistant Bridge** — one object, `[max_assistant.bridge http]`.
-  It serves a local HTTP endpoint (Max 9.2's `require("http")` inside v8) and
-  executes patch commands against the live patcher. This is all an external
-  MCP client needs.
-- **Max Assistant Chat** — a `[jweb]` chat whose `[node.script]` spawns the
-  `claude` CLI. Its bridge, `[max_assistant.bridge http standalone]`, serves
-  the same endpoint as the one in the Bridge patcher.
+The package adds one patcher to Max's **Extras** menu, **Max Assistant
+Bridge**. It holds one object, `[max_assistant.bridge http standalone]`, which
+serves a local HTTP endpoint (Max 9.2's `require("http")` inside v8) and
+executes patch commands against the live patcher.
 
 `[max_assistant.bridge]` is an abstraction (`patchers/`): the
 `[v8 max_assistant.bridge.js]` script plus the Max objects it needs around it:
@@ -30,22 +25,26 @@ The package adds two patchers to Max's **Extras** menu:
   audio is switched.
 
 The **MCP server**, `code/mcp-server.js`, exposes the patch-building tools to
-any MCP client (the chat, Claude Desktop, Claude Code…). The rules for using
-the tools are sent as MCP server `instructions`, so every client gets them.
+any MCP client. The rules for using the tools are sent as MCP server
+`instructions`, so every client gets them.
 
 ```
- Claude Desktop / Claude Code                      Chat inside Max
-        │ stdio (MCP)                                     │ stdio (MCP)
-        ▼                                                 ▼
- code/mcp-server.js ──HTTP 127.0.0.1 (.bridge.json: port + token)──►
-        [max_assistant.bridge http standalone]   (Bridge patcher or Chat patcher)
-                                              │
-                                              ▼
-                                        live patcher
+ MCP client (Claude Code, Codex, Claude Desktop…)
+        │ stdio (MCP)
+        ▼
+ code/mcp-server.js
+        │ HTTP 127.0.0.1 (.bridge.json: port + token)
+        ▼
+ [max_assistant.bridge http standalone]   (Extras > Max Assistant Bridge)
+        │
+        ▼
+ live patcher
 ```
 
-Both patchers serve the endpoint the same way: the last bridge to start
-writes `.bridge.json`, so open one of the two patchers, not both.
+One bridge serves at a time: a bridge that starts closes the server of the one
+before it and writes `.bridge.json`. A bridge embedded in another patch (with
+the `http` argument) therefore takes over when that patch is opened. The Extras
+patcher does not take back by itself: close and reopen it.
 
 Nothing is saved to disk and nothing polls: commands are request/response
 messages, and the patch is read live (`Patcher.apply` + `Maxobj.patchcords`).
@@ -56,17 +55,16 @@ server waits in between.
 
 ### Which patch gets edited
 
-- An Extras patcher in its own window (`[max_assistant.bridge standalone]`
-  typed straight into a top-level patch): the most recently
-  focused **other** patcher window. Click your patch, then the chat. With no
-  other window open, the first mutation opens a new "assistant work" patcher;
-  its window is shown without bringing Max to the front. A patch that hosts
-  a bridge — the other Extras patcher, or a patch with an embedded bridge —
-  is never a target: every bridge registers its host with the others.
-  The chat header shows the target (`→ Untitled2`); **📌 pin** (or typing
-  `/pin`, `/unpin`) locks it so focusing other windows doesn't change it.
-  The agent does the same with `list_patches` and `select_patch` (a title
-  locks, `null` follows focus again); the header and the pin button show it.
+- The Extras patcher in its own window (`[max_assistant.bridge standalone]`
+  typed straight into a top-level patch): the most recently focused **other**
+  patcher window. Click your patch, then ask the agent. With no other window
+  open, the first mutation opens a new "assistant work" patcher; its window is
+  shown without bringing Max to the front. A patch that hosts a bridge — the
+  Extras patcher, or a patch with an embedded bridge — is never a target:
+  every bridge registers its host with the others.
+  The agent chooses a patch with `list_patches` and `select_patch`: a title
+  locks the target, so focusing other windows doesn't change it; `null`
+  follows focus again.
   The list is what the bridge saw the last time a patcher window of Max was in
   front, plus the patch it opened itself: `max.frontpatcher` is null while
   Max is in the background, and Max's window list can only be walked from a
@@ -75,8 +73,8 @@ server waits in between.
   For the same reason the bridge knows no patch at all after Max starts or
   the script reloads, until a patcher window of Max has been in front once.
 - Bridge embedded in your patch — `[max_assistant.bridge http]` typed
-  into it, or an Extras patcher loaded in a `bpatcher`: that patch. The box
-  hosting the assistant is hidden from the agent and can't be deleted or
+  into it, or the Extras patcher loaded in a `bpatcher`: that patch. The box
+  hosting the bridge is hidden from the agent and can't be deleted or
   connected by it. (A bare `[v8 max_assistant.bridge.js http]` is embedded
   too, but can't read the console, measure audio or switch it.)
   `select_patch` is an error here.
@@ -123,51 +121,80 @@ once instead of landing on the wrong level.
   of the audio output (peak, RMS, dBFS, findings: audio off / silent /
   clipping / one channel silent); `set_audio` turns Max's audio on or off.
   Level only, see [Audio](#audio) for the limits.
-- **Session continuity** in the Max chat until `new chat`.
 
 ## Installation
 
 Requires macOS, Max 9.2+ and [Bun](https://bun.sh) (build and scripts). The
-MCP server itself runs under Node 22.13+ or Bun; the chat also needs the
-`claude` CLI.
+MCP server itself runs under Node 22.13+ or Bun.
 
 ```bash
 bun install
-bun run build                 # build:bridge + build:chat + build:mcp + build:ui
+bun run build                 # build:bridge + build:mcp
 bun run link:max              # symlink this repo into ~/Documents/Max 9/Packages
 ```
 
 Restart Max: packages are loaded at launch. The repository *is* the package —
-Max uses `extras/`, `patchers/`, `javascript/`, `code/` and
-`package-info.json` and ignores the rest.
+Max uses `extras/`, `patchers/`, `javascript/` and `package-info.json`; the
+rest is not for Max.
 
 ## Usage
 
-In Max, open **Extras > Max Assistant Bridge** (for Claude Desktop / Claude
-Code) or **Extras > Max Assistant Chat**. Click the patch you want edited,
-then ask.
+In Max, open **Extras > Max Assistant Bridge** and keep it open. Click the
+patch you want edited, then ask your agent.
 
-Iterating on the UI without Max:
-
-```bash
-bun run dev:ui                # http://localhost:5173 (Bun static server)
-```
-
-### Use from Claude Desktop / Claude Code
-
-Max must be running with one of the two Extras patchers open. The bridge
-writes its port and token to `.bridge.json` in the package folder; the server
-reads the file named by `MAX_BRIDGE_INFO`, or `../.bridge.json` next to
-`code/` when the variable is not set. The extension and the plugin both set it
-to `~/Documents/Max 9/Packages/max_assistant/.bridge.json`, so they need the
+The bridge writes its port and token to `.bridge.json` in the package folder;
+the server reads the file named by `MAX_BRIDGE_INFO`, or `../.bridge.json` next
+to `code/` when the variable is not set. The Claude Desktop extension and the
+Claude Code plugin both set it to
+`~/Documents/Max 9/Packages/max_assistant/.bridge.json`, so they need the
 package installed there (`bun run link:max`).
 
-**Claude Desktop, as an extension.** `bun run build:mcpb` writes
+### Claude Code
+
+**As a plugin.** The repository is a plugin
+(`.claude-plugin/plugin.json`: the MCP server, started with `bun`, and the
+`max-patching` skill, which covers setup and "bridge is not running") and its
+own marketplace (`.claude-plugin/marketplace.json`):
+
+```bash
+claude plugin marketplace add ./max_assistant          # a local clone (start a relative path with ./)
+claude plugin marketplace add dimadem/max_assistant    # or the GitHub repository
+claude plugin install max-assistant@max-assistant
+```
+
+Inside a session the same commands are `/plugin marketplace add …` and
+`/plugin install …` (see
+[Install and manage plugins](https://code.claude.com/docs/en/discover-plugins)).
+Not verified yet in a live Claude Code session.
+
+**By hand:**
+
+```bash
+claude mcp add max-msp -- node /path/to/max_assistant/code/mcp-server.js
+```
+
+### Codex
+
+`~/.codex/config.toml` (checked with Codex 0.179):
+
+```toml
+[mcp_servers.max-msp]
+command = "node"
+args = ["/path/to/max_assistant/code/mcp-server.js"]
+default_tools_approval_mode = "approve"
+```
+
+Without the last line Codex cancels the deletion of objects; with it Codex runs
+every tool of this server without asking.
+
+### Claude Desktop
+
+**As an extension.** `bun run build:mcpb` writes
 `dist/max_assistant-<version>.mcpb` (an MCP Bundle: `manifest.json` + the
 built server, run by Claude Desktop with Node). Install it in Claude Desktop:
 Settings > Extensions > Advanced settings > Install Extension…
 
-**Claude Desktop, by hand** —
+**By hand** —
 `~/Library/Application Support/Claude/claude_desktop_config.json` (`node` or
 `bun`; use an absolute path, Desktop doesn't inherit your shell PATH):
 
@@ -182,201 +209,32 @@ Settings > Extensions > Advanced settings > Install Extension…
 }
 ```
 
-**Claude Code, as a plugin.** The repository is a plugin
-(`.claude-plugin/plugin.json`: the MCP server, started with `bun`, and the
-`max-patching` skill, which covers setup and "bridge is not running") and its
-own marketplace (`.claude-plugin/marketplace.json`):
-
-```bash
-claude plugin marketplace add ./max_assistant          # a local clone (start a relative path with ./)
-claude plugin marketplace add dimadem/max_assistant    # or the GitHub repository
-claude plugin install max-assistant@max-assistant
-```
-
-Inside a session the same commands are `/plugin marketplace add …` and
-`/plugin install …` (see
-[Install and manage plugins](https://code.claude.com/docs/en/discover-plugins)).
-
-**Claude Code, by hand:**
-
-```bash
-claude mcp add max-msp -- node /path/to/max_assistant/code/mcp-server.js
-```
-
-Not verified yet: installing the `.mcpb` in Claude Desktop, and the plugin in
-a live Claude Code session. The bundle is built and validated by `mcpb pack`
-only.
+Not verified yet: installing the `.mcpb` in Claude Desktop. The bundle is built
+and validated by `mcpb pack` only.
 
 ## Scripts
 
 | Command                 | Purpose                                                     |
 | ----------------------- | ----------------------------------------------------------- |
-| `bun run build`         | `build:bridge && build:chat && build:mcp && build:ui`       |
+| `bun run build`         | `build:bridge && build:mcp`                                 |
 | `bun run build:bridge`  | `src/bridge/bridge.ts` → `javascript/max_assistant.bridge.js` (IIFE for `[v8]`) |
-| `bun run build:chat`    | `src/chat/chat.ts` → `code/max_assistant.chat.js` (node)    |
 | `bun run build:mcp`     | `src/server/mcp-server.ts` → `code/mcp-server.js` (node)    |
 | `bun run build:mcpb`    | `build:mcp`, then `dist/max_assistant-<version>.mcpb`       |
-| `bun run build:ui`      | `src/chat/ui/app.ts` → `ui/app.js` (browser IIFE)           |
 | `bun run link:max`      | symlink the repo into `~/Documents/Max 9/Packages`          |
-| `bun run dev`           | run `src/chat/chat.ts` directly (no bundle)                 |
-| `bun run dev:ui`        | Bun static server over `ui/`                                |
-| `bun run mcp`           | start the MCP server (normally spawned by `claude`)         |
+| `bun run mcp`           | start the MCP server (normally spawned by the MCP client)   |
 | `bun run audit`         | typecheck (both configurations) + biome check + knip + `bun outdated` |
 
 ## Tech Stack
 
 - **Tooling**: Bun (build, tests, scripts)
 - **Runtime**: the MCP server is plain Node code (`node:sqlite`, Node 22.13+)
-  and runs under `node` or `bun`; the chat runs in Max's `[node.script]`
+  and runs under `node` or `bun`; the bridge is a script for Max's `[v8]`
 - **Packaging**: MCP Bundle for Claude Desktop (`manifest.json`,
   `@anthropic-ai/mcpb`), Claude Code plugin (`.claude-plugin/`, `skills/`)
-- **Agent**: [Claude Code](https://claude.com/claude-code) CLI spawned as a subprocess
 - **MCP**: `@modelcontextprotocol/server` v2 + `zod` v4
-- **Max integration**: `max-api` (Node-for-Max), `[v8]`, `[jweb]`
-- **UI**: vanilla TypeScript → browser IIFE, no framework
 
-## Max ↔ jweb bridge
+## Hot-reload
 
-The chat UI is a static HTML page (`ui/index.html` + `ui/style.css` +
-`ui/app.js`) loaded into a Max `[jweb]` object. `jweb` embeds Chromium
-(CEF) — the page runs in a separate process with a modern V8 runtime,
-full CSS, SVG, web fonts, and Chrome DevTools. The only channel between
-the page and the Max patcher is the `window.max` object that Max injects
-into the page.
-
-`ui/app.js` is a **build artifact** — source is `src/chat/ui/app.ts`, bundled
-to an IIFE by `bun run build:ui`. Both sides import selector constants
-and text codec from `src/chat/ui-protocol.ts`, so the protocol is a single
-source of truth shared between Max (Node-for-Max) and the browser page.
-
-### The `[jweb]` object
-
-Declared in the `.maxpat` with `rendermode` only:
-
-```
-[jweb @rendermode 1]
-```
-
-- `@rendermode` — `0` offscreen (other Max objects can layer on top),
-  `1` onscreen (page always on top, slightly faster).
-
-Everything else is delivered as a message into the inlet:
-
-- `url <address>` — load a page (`file://`, `http://127.0.0.1:…`, or
-  remote).
-- `back`, `reload` — navigation.
-
-The URL is computed from `PROJECT_ROOT` in `src/chat/chat.ts` and sent
-on startup, so the path is not hardcoded anywhere:
-
-```ts
-const UI_URL = `file://${join(PROJECT_ROOT, "ui", "index.html")}`;
-Max.outlet("url", UI_URL);       // → [route bridge] right outlet → [jweb]
-```
-
-`[jweb]` is included in Presentation with its own `presentation_rect`,
-and the patcher has `@openinpresentation 1` so opening the patch drops
-straight into the chat.
-
-### Max → jweb (receive in the page)
-
-Register callbacks on load:
-
-```js
-window.max.bindInlet("status", (text) => { /* one atom */ });
-window.max.bindInlet("addNumbers", (a, b) => { /* named args */ });
-window.max.bindInlet("printLength", (...values) => { /* variadic */ });
-```
-
-On the Max side you send a regular message into the `jweb` inlet with the
-selector as the first atom — e.g. `addNumbers 3 4`. Dispatch is async.
-
-**Atom boundary caveat.** Max passes data as atoms. Long strings with
-spaces may arrive as multiple arguments (`"hello world"` → `["hello", "world"]`).
-For text payloads this project wraps the body in JSON on the Max side and
-reassembles on the jweb side:
-
-```ts
-// src/chat/chat.ts
-Max.outlet("appendAssistant", JSON.stringify({ text: "line one\nline two" }));
-```
-
-```js
-// ui/app.js
-function unwrapText(args) {
-  const joined = args.map(String).join(" ");
-  try { return JSON.parse(joined).text; } catch { return joined; }
-}
-```
-
-### jweb → Max (send from the page)
-
-```js
-window.max.outlet("prompt", "how does cycle~ work?");
-window.max.outlet("clear");
-window.max.outlet.apply(window.max, ["list"].concat([1, 2, 3]));
-```
-
-Anchor-tag shortcut (no JS required):
-
-```html
-<a href="maxmessage:name/arg1/arg2">send</a>
-<!-- outputs: maxmessage name arg1 arg2 -->
-```
-
-**All `outlet` calls land on the Max low-priority queue.** Fine for UI
-events; do not rely on `jweb` for sample-accurate or scheduler-thread
-timing. Keep audio/timing logic in the patcher.
-
-### Shared state via `Dict`
-
-For structured payloads larger than what message atoms conveniently carry:
-
-```js
-window.max.getDict("name", (dict) => { /* plain JS object */ });
-window.max.setDict("name", { a: 1, b: 2 });
-```
-
-### Protocol used in this project
-
-| Direction   | Selector          | Payload                                  |
-| ----------- | ----------------- | ---------------------------------------- |
-| jweb → Max  | `prompt <text>`   | user pressed Enter                       |
-| jweb → Max  | `clear`           | user clicked "new chat"                  |
-| Max → jweb  | `appendAssistant` | `{"text":"…"}` — assistant reply         |
-| Max → jweb  | `appendError`     | `{"text":"…"}` — error line              |
-| Max → jweb  | `status`          | `{"text":"…"}` — status-bar content      |
-| Max → jweb  | `busy <0\|1>`     | lock/unlock input + show progress        |
-| Max → jweb  | `clearChat`       | wipe the log                             |
-| Max → jweb  | `target`          | `{"text":"…"}` — patch the agent edits   |
-
-In the patch the routing is:
-
-```
-[jweb] ──► [route prompt clear] ──► [prepend prompt] / [message clear]
-                                            │
-                                            ▼
-                             [node.script max_assistant.chat.js]
-                                            │
-                                            ▼
-                                   [route bridge]
-            pin, unpin, reset, report │          │
-                                     ▼          ▼
-          [max_assistant.bridge http standalone]   [jweb]    ← everything that
-                                   │                isn't "bridge"
-                                   └──► target ──► [node.script]
-```
-
-### DevTools
-
-Max **Preferences → Jweb → Remote Debugging Port = 9229**, restart Max,
-then open `chrome://inspect/#devices` in Chrome and click **inspect** on
-the listed page. Full DevTools — Console, breakpoints, Network,
-Elements — are available against the live `jweb` page.
-
-### Hot-reload
-
-- `code/max_assistant.chat.js` — reloaded by `[node.script @watch 1]` on change.
 - `javascript/max_assistant.bridge.js` — reloaded by `[v8]` (`autowatch: 1`)
   when `bun run build:bridge` rewrites it. The reloaded script has forgotten
   the target, the location and the ids, and knows no patch until a patcher
@@ -387,22 +245,12 @@ Elements — are available against the live `jweb` page.
   made itself (the "assistant work" patcher) open: Max 9.2.1 crashed once
   right after such a save, in its own toolbar code, on a freed patcher. The
   cause is not proven; close that window and turn audio off first.
-- `ui/app.js` and `ui/index.html` — reloaded by sending `[reload]` into
-  the `[jweb]` inlet, or by pressing Cmd-R in DevTools attached via
-  port 9229.
-
-### Docs pointer
-
-`window.max` is documented in `reference/Max9-UserGuide-en.pdf` pp. 602-609
-(Patching / Web Browser and jweb). The separate `Max9-JS-API-en.pdf`
-covers `[js]` / `[v8]` / `[jsui]` — a different runtime; its `Max`
-classes are not available inside `jweb`.
 
 ## Project layout
 
 ```
 src/                    by where the code runs
-  shared/               used by more than one program
+  shared/               not tied to one program
     bridge-contract.ts  MCP ↔ [v8 max_assistant.bridge.js] command contract (params + results)
     patch.ts            PatchContext (boxes, connections by id), .maxpat → PatchContext
     package-root.ts     the package folder: nearest ancestor with package-info.json
@@ -427,7 +275,7 @@ src/                    by where the code runs
       console.ts        get_console: bridge console log → tool answer
       audio.ts          measure_audio (meter readings → dBFS, findings), set_audio
   bridge/               the script in Max's [v8] (own tsconfig.json: no DOM, no Node)
-    bridge.ts           entry: [v8] setup, message handlers (`pin`, `reset`, `console_line`, …)
+    bridge.ts           entry: [v8] setup, message handlers (`console_line`, `audio_*`, …)
     max.d.ts            Max's JavaScript API, as far as the bridge uses it
     commands.ts         the command table, typed by the contract; `execute`
     handler.ts          handler and outcome types
@@ -436,7 +284,7 @@ src/                    by where the code runs
     host.ts             where the [v8] sits: embedded / standalone, the hosting box, the bridge hosts
     entry.ts            a remembered patcher window and whether it is still open
     shared.ts           the Global all bridges share
-    target.ts           the patch to edit: focus tracking, pin, the patch the bridge opens
+    target.ts           the patch to edit: focus tracking, lock, the patch the bridge opens
     location.ts         the level inside the target (subpatchers)
     ids.ts              stable `obj-<n>` ids
     box.ts              a box's identity and rectangle
@@ -448,50 +296,28 @@ src/                    by where the code runs
     console-log.ts      the console log: numbering, errors, cursor
     audio.ts            audio: the `audio_*` messages, measure / get / set_audio
     audio-window.ts     the time window of a measurement
-  chat/                 the in-Max chat
-    chat.ts             [node.script] entry: chat, spawns claude, pin / reset / target with the bridge
-    claude-stream.ts    stream-json parsing + status lines for the chat
-    ui-protocol.ts      Max ↔ jweb selectors and JSON text codec
-    ui/app.ts           the [jweb] page
 scripts/
-  ui-server.ts          Bun static server for UI (port 5173)
   link-package.ts       symlink the repo into Max's Packages folder
   build-mcpb.ts         pack the Claude Desktop extension into dist/
 code/
-  max_assistant.chat.js build artifact — loaded by [node.script]
   mcp-server.js         build artifact — MCP server for any client
 javascript/
   max_assistant.bridge.js  build artifact — loaded by [v8] (Max finds it by name on its search path)
 patchers/
   max_assistant.bridge.maxpat  the bridge abstraction: [v8 max_assistant.bridge.js #1 #2] + console tap + audio meters
-ui/                     index.html, style.css, app.js (build artifact)
-extras/                 the two patchers listed in Max's Extras menu
+extras/                 the patcher listed in Max's Extras menu
 package-info.json       Max Package manifest
 manifest.json           MCP Bundle manifest (Claude Desktop extension)
 .claude-plugin/         Claude Code plugin + marketplace manifests
 skills/max-patching/    the plugin's skill: setup and troubleshooting
-reference/              Max 9 PDF reference
-.mcp.json               MCP config for the claude CLI spawned by the chat
+reference/              local copies of the Max PDFs (gitignored)
+.mcp.json               project MCP config for Claude Code
 .bridge.json            runtime: bridge port + token (gitignored)
 ```
 
-`code/*.js`, `javascript/max_assistant.bridge.js` and `ui/app.js` are build
-artifacts tracked in git so Max loads them without a build step. Edit `src/`
-and run `bun run build`.
-
-## Request flow (chat inside Max)
-
-1. `[jweb]` → `prompt <text>` → `chat.ts` spawns
-   `claude --print --mcp-config .mcp.json --strict-mcp-config --session-id|--resume`.
-2. Claude calls MCP tools; each tool POSTs to the bridge
-   (`127.0.0.1:<port>/command`, header `x-bridge-token`), which the chat
-   patcher's `[max_assistant.bridge http standalone]` serves in `[v8]`.
-3. The bridge picks the target patcher, runs the command and answers the
-   request (mutations include a fresh snapshot, which the MCP server turns
-   into `warnings`).
-4. The final answer goes to `[jweb]` as `appendAssistant`.
-
-`new chat` resets the Claude session and the bridge's target, location and id registry.
+`code/mcp-server.js` and `javascript/max_assistant.bridge.js` are build
+artifacts tracked in git, so they run without a build step. Edit `src/` and run
+`bun run build`.
 
 ## MCP server
 
@@ -634,14 +460,14 @@ This is a check on the class name of a new box, nothing more. Not covered:
 - **No optional properties, no `undefined`.** A value that may be absent is
   `T | null`, and every field is always present — in our types, in function
   parameters and on the bridge wire. Foreign input is converted at its
-  boundary: `parseEvent` (claude CLI JSON), `convertMaxpat` (.maxpat files),
-  tool arguments (zod schema → handler defaults), `window.max` in the UI,
-  Max's JavaScript API in the bridge (`src/bridge/max.d.ts` says what Max
-  returns — `null`, 0 / 1; the modules that read it convert).
+  boundary: `convertMaxpat` (.maxpat files), tool arguments (zod schema →
+  handler defaults), Max's JavaScript API in the bridge
+  (`src/bridge/max.d.ts` says what Max returns — `null`, 0 / 1; the modules
+  that read it convert).
 - **Two runtimes, two type-checks.** `src/bridge` runs in Max's `[v8]`: its
   `tsconfig.json` extends the root one (same strictness) with `lib: ESNext`
   and no `types`, so the DOM, Node and Bun do not exist there and Max's
-  globals (`File`, `post`, `outlet`…) do. The bridge's tests run under Bun and
+  globals (`File`, `post`, `max`…) do. The bridge's tests run under Bun and
   are checked by the root `tsconfig.json`, with the modules they import —
   those that do not touch Max. `bun run typecheck` runs both.
 - **The bridge is compiled against the contract**: its command table
@@ -651,16 +477,12 @@ This is a check on the class name of a new box, nothing more. Not covered:
   everywhere (tools, bridge, snapshots).
 - `bun run audit` = typecheck + biome + knip; keep it clean.
 
-## Reference PDFs (`reference/`)
+## Max documentation
 
-| File | Contents | When to use |
-| ---- | -------- | ----------- |
-| `Max9-UserGuide-en.pdf` | Full Max 9 guide | UI, patching, objects, **jweb API**, Presentation Mode |
-| `Max9-JS-API-en.pdf` | JS API for `[js]` / `[jsui]` / `[v8]` | Code inside Max `js`, `jsui`, `v8`, `v8.codebox` objects |
-| `Max9-NodeForMax-API-en.pdf` | Node for Max (`max-api`) | Node.js ↔ Max communication (`Max.outlet`, handlers) |
-| `Max9-LOM-en.pdf` | Live Object Model | Working with Ableton Live via Max for Live |
-
-Read PDFs with the `Read` tool and `pages: "1-20"` (20-page maximum per call).
+Cycling '74's PDFs (User Guide, JS API, Node for Max, Live Object Model) are not
+distributed here: Cycling '74 does not allow reproducing them. Keep local copies
+in `reference/` if you need them (gitignored). The documentation is in Max
+itself and at <https://docs.cycling74.com>.
 
 ## Bun runtime
 

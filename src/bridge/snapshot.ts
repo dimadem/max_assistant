@@ -17,10 +17,6 @@ export function rememberText(varname: string, text: string): void {
 	knownText.set(varname, text);
 }
 
-export function forgetTexts(): void {
-	knownText.clear();
-}
-
 function isSelected(obj: Maxobj): boolean {
 	try {
 		return obj.selected === 1;

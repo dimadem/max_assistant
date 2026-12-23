@@ -1,7 +1,7 @@
 /**
  * Install this repository as a Max Package by symlinking it into the user's
- * Packages folder: Max then finds the patchers, the [v8] bridge and the chat
- * script on its search path, and lists the patchers in the Extras menu.
+ * Packages folder: Max then finds the patchers and the [v8] bridge on its
+ * search path, and lists the Bridge patcher in the Extras menu.
  *
  * Run: `bun run link:max`, then restart Max (packages are loaded at launch).
  */

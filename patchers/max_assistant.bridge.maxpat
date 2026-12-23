@@ -19,25 +19,6 @@
 		"boxes": [
 			{
 				"box": {
-					"comment": "command <json>, pin, unpin, report, reset",
-					"id": "obj-in",
-					"index": 0,
-					"maxclass": "inlet",
-					"numinlets": 0,
-					"numoutlets": 1,
-					"outlettype": [
-						""
-					],
-					"patching_rect": [
-						30.0,
-						30.0,
-						30.0,
-						30.0
-					]
-				}
-			},
-			{
-				"box": {
 					"id": "obj-console",
 					"maxclass": "newobj",
 					"numinlets": 1,
@@ -491,10 +472,7 @@
 					"id": "obj-v8",
 					"maxclass": "newobj",
 					"numinlets": 1,
-					"numoutlets": 1,
-					"outlettype": [
-						""
-					],
+					"numoutlets": 0,
 					"patching_rect": [
 						30.0,
 						270.0,
@@ -512,40 +490,12 @@
 						"autowatch": 1
 					}
 				}
-			},
-			{
-				"box": {
-					"comment": "bridgeResult <json>, target <json>",
-					"id": "obj-out",
-					"index": 0,
-					"maxclass": "outlet",
-					"numinlets": 1,
-					"numoutlets": 0,
-					"patching_rect": [
-						30.0,
-						320.0,
-						30.0,
-						30.0
-					]
-				}
 			}
 		],
 		"lines": [
 			{
 				"patchline": {
 					"destination": [
-						"obj-v8",
-						0
-					],
-					"source": [
-						"obj-in",
-						0
-					]
-				}
-			},
-			{
-				"patchline": {
-					"destination": [
 						"obj-line",
 						0
 					],
@@ -923,18 +873,6 @@
 					],
 					"source": [
 						"obj-audio-sr",
-						0
-					]
-				}
-			},
-			{
-				"patchline": {
-					"destination": [
-						"obj-out",
-						0
-					],
-					"source": [
-						"obj-v8",
 						0
 					]
 				}

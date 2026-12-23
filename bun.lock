@@ -10,7 +10,6 @@
       },
       "devDependencies": {
         "@biomejs/biome": "2.4.11",
-        "@types/max-api": "^2.0.3",
         "bun-types": "^1.3.13",
         "knip": "^6.7.0",
         "typescript": "^6.0.3",
@@ -131,8 +130,6 @@
     "@oxc-resolver/binding-win32-x64-msvc": ["@oxc-resolver/binding-win32-x64-msvc@11.19.1", "", { "os": "win32", "cpu": "x64" }, "sha512-6hIU3RQu45B+VNTY4Ru8ppFwjVS/S5qwYyGhBotmjxfEKk41I2DlGtRfGJndZ5+6lneE2pwloqunlOyZuX/XAw=="],
 
     "@tybys/wasm-util": ["@tybys/wasm-util@0.10.1", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-9tTaPJLSiejZKx+Bmog4uSubteqTvFrVrURwkmHixBo0G4seD0zUxp98E1DzUBJxLQ3NPwXrGKDiVjwx/DpPsg=="],
-
-    "@types/max-api": ["@types/max-api@2.0.3", "", {}, "sha512-AyWhpYL3O0pYazbu6JPWrce5qkSoo9dh34zig6Sim7Vd+Uv3lGdTB2fZSw8t4Zu1wQgPDrjcLOkKoefCmQsW1Q=="],
 
     "@types/node": ["@types/node@25.6.0", "", { "dependencies": { "undici-types": "~7.19.0" } }, "sha512-+qIYRKdNYJwY3vRCZMdJbPLJAtGjQBudzZzdzwQYkEPQd+PJGixUL5QfvCLDaULoLv+RhT3LDkwEfKaAkgSmNQ=="],
 

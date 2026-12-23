@@ -23,42 +23,28 @@
  * `context` snapshot { patch, path, boxes, connections: [{ from, outlet, to,
  * inlet }] } (box ids) of the level it edited: the target patch, or the
  * subpatcher entered with `open_subpatcher` (`path`).
- * `pin` / `unpin` messages and the `select_patch` command lock the target patch.
- * Outlet `target <json>` reports the current target { name, pinned, embedded }
- * on change.
+ * The inlet takes the console and audio messages of the abstraction; there is
+ * no outlet.
  */
 
 import { audio_dsp, audio_peak, audio_rms, audio_sr, loadbang } from "./audio.ts";
 import { console_error_type, console_line } from "./console.ts";
 import { leaveHosts } from "./host.ts";
 import { startHttp, stopOwnHttp } from "./http.ts";
-import { leaveTo } from "./location.ts";
-import { forgetTexts } from "./snapshot.ts";
-import { forgetCreated, pin, reportTarget, stopTracking, trackFocus, unpin } from "./target.ts";
+import { stopTracking, trackFocus } from "./target.ts";
 
-const VERSION = "v37";
+const VERSION = "v38";
 
 // The [v8] object is the global object of its script (`this` in the global
 // code of a plain script; a bundle has no such `this`).
 globalThis.autowatch = 1;
 globalThis.inlets = 1;
-globalThis.outlets = 1;
+globalThis.outlets = 0;
 post(`max_assistant.bridge ${VERSION} loaded\n`);
 
 trackFocus();
 loadbang();
 if (jsarguments.indexOf("http") > 0) startHttp();
-
-// node.script asks for this once it's ready (earlier reports are dropped).
-function report(): void {
-	reportTarget(true);
-}
-
-function reset(): void {
-	forgetCreated();
-	leaveTo("");
-	forgetTexts();
-}
 
 // Stop the tracker when [v8] reloads or the patch closes.
 function notifydeleted(): void {
@@ -78,8 +64,4 @@ Object.assign(globalThis, {
 	console_line,
 	loadbang,
 	notifydeleted,
-	pin,
-	report,
-	reset,
-	unpin,
 });
