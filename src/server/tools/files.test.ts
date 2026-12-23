@@ -18,6 +18,8 @@ const SOON = { forMs: 5000, everyMs: 2 };
 const BRIEF = { forMs: 60, everyMs: 5 };
 // The first of two waits has time to succeed, the second never does.
 const ENOUGH_FOR_ONE = { forMs: 400, everyMs: 5 };
+const HOUR = 3_600_000; // a test that waits this long fails
+const PROCESS = { change: SOON, hold: { forMs: 500, everyMs: 20 } };
 
 const dir = mkdtempSync(join(realpathSync(tmpdir()), "files-"));
 const file = (name: string) => join(dir, name);
@@ -43,6 +45,10 @@ interface FakeMax {
 	refusal: string | null;
 	/** Commands Max takes without doing anything */
 	ignores: string[];
+	/** A started script ends again at once */
+	crashes: boolean;
+	/** What the bridge refuses get_running with */
+	lost: string | null;
 	/** Commands after which the bridge answers nothing any more */
 	hangsAfter: string | null;
 	/** The patch the user goes to right after get_files */
@@ -55,6 +61,8 @@ const start = (): FakeMax => ({
 	scripts: [script("node.script", "news.mjs"), script("v8", "dmx.js")],
 	refusal: null,
 	ignores: [],
+	crashes: false,
+	lost: null,
 	hangsAfter: null,
 	userGoesTo: null,
 });
@@ -62,6 +70,7 @@ let max = start();
 let seen: string[] = [];
 let late: { answers: number; effect: () => void }[] = [];
 let hanging = false;
+let compiled: (string | null)[] = [];
 
 interface Command {
 	type: string;
@@ -114,18 +123,26 @@ function answer(cmd: Command): object {
 			};
 		}
 		case "get_running": {
+			if (max.lost) return { ok: false, error: max.lost };
 			const node = max.scripts.filter((box) => box.running !== null && cmd.scripts.some((s) => s.file === box.file));
 			return { ok: true, boxes: node.length, running: node.filter((box) => box.running).length };
 		}
+		case "compile_script":
 		case "control_script": {
-			const isNode = cmd.action !== "compile";
+			const isNode = cmd.type === "control_script";
 			const told = max.scripts.filter(
 				(box) => (box.running !== null) === isNode && cmd.scripts.some((s) => s.file === box.file),
 			);
 			const running = cmd.action === "start";
 			return {
 				...does(cmd.action, () => {
-					if (isNode) max.scripts = max.scripts.map((box) => (told.includes(box) ? { ...box, running } : box));
+					if (!isNode) return;
+					const names = told.map((box) => box.file);
+					const set = (to: boolean) => {
+						max.scripts = max.scripts.map((box) => (names.includes(box.file) ? { ...box, running: to } : box));
+					};
+					set(running);
+					if (running && max.crashes) late.push({ answers: 1, effect: () => set(false) });
 				}),
 				boxes: told.length,
 			};
@@ -141,6 +158,7 @@ const bridge = serveFakeBridge((body) => {
 	for (const event of late) if (--event.answers < 0) event.effect();
 	late = late.filter((event) => event.answers >= 0);
 	seen.push(cmd.action ? `${cmd.type} ${cmd.action}` : cmd.type);
+	if (cmd.type === "compile_script") compiled.push(cmd.path);
 	return answer(cmd);
 });
 const info = file(".bridge.json");
@@ -151,6 +169,7 @@ beforeEach(() => {
 	seen = [];
 	late = [];
 	hanging = false;
+	compiled = [];
 });
 afterAll(() => {
 	bridge.stop();
@@ -191,28 +210,30 @@ describe("open_patch", () => {
 
 	test("says so when no window shows up in time, and chooses nothing", async () => {
 		Object.assign(max, { windows: [other], target: other, ignores: ["open"] });
-		expect(failure(await openPatch(info, main, BRIEF))).toContain(`Max was asked to open ${main}, but no window`);
+		expect(failure(await openPatch(info, main, BRIEF))).toContain(`Max was asked to open ${main}, but its window was`);
 		expect(max.target).toBe(other);
 	});
 
 	test("keeps to its time when Max stops answering", async () => {
 		Object.assign(max, { windows: [other], hangsAfter: "open" });
-		expect(failure(await openPatch(info, main, BRIEF))).toContain("no window of it showed up");
+		expect(failure(await openPatch(info, main, BRIEF))).toContain("its window was not seen");
 	});
 });
 
 describe("save_patch", () => {
-	test("succeeds once the file has changed", async () => {
+	test("succeeds once the file has changed, and answers some time after that", async () => {
 		max.unsaved = true;
 		const before = statSync(main).mtimeMs;
-		expect(answered(await savePatch(info, SOON))).toEqual({ path: main, saved: true });
-		expect(statSync(main).mtimeMs).not.toBe(before);
+		expect(answered(await savePatch(info, SOON, 300))).toEqual({ path: main, saved: true });
+		const written = statSync(main).mtimeMs;
+		expect(written).not.toBe(before);
+		expect(Date.now() - written).toBeGreaterThan(250); // timers are not exact
 	});
 
-	test("without unsaved edits leaves the file alone, and does not wait for it", async () => {
+	test("without unsaved edits leaves the file alone, and does not wait", async () => {
 		const before = statSync(main).mtimeMs;
 		// A single look would come after an hour.
-		expect(answered(await savePatch(info, { forMs: 3_600_000, everyMs: 3_600_000 }))).toEqual({
+		expect(answered(await savePatch(info, { forMs: HOUR, everyMs: HOUR }, HOUR))).toEqual({
 			path: main,
 			saved: false,
 		});
@@ -221,17 +242,17 @@ describe("save_patch", () => {
 
 	test("fails when the file does not change", async () => {
 		Object.assign(max, { unsaved: true, ignores: ["save"] });
-		expect(failure(await savePatch(info, BRIEF))).toContain("the file did not change");
+		expect(failure(await savePatch(info, BRIEF, HOUR))).toContain("the file did not change");
 	});
 
 	test("passes on the refusal for a patch without a file", async () => {
 		Object.assign(max, { target: null, refusal: "never saved" });
-		expect(failure(await savePatch(info, SOON))).toBe("never saved");
+		expect(failure(await savePatch(info, SOON, HOUR))).toBe("never saved");
 	});
 
 	test("says which patch was saved when the user went to another one", async () => {
 		Object.assign(max, { unsaved: true, userGoesTo: other });
-		expect(failure(await savePatch(info, SOON))).toContain(`save_patch went to that one: ${other}`);
+		expect(failure(await savePatch(info, SOON, HOUR))).toContain(`save_patch went to that one: ${other}`);
 	});
 });
 
@@ -263,15 +284,15 @@ describe("reload_patch", () => {
 	test("names the file when the patch closed and did not open again", async () => {
 		max.ignores = ["open"];
 		expect(failure(await reloadPatch(info, ENOUGH_FOR_ONE))).toContain(
-			`The patch was closed and is not open again: ${main}. Open it with open_patch.`,
+			`The patch was closed, and was not seen open again: ${main}.`,
 		);
 		expect(max.windows).toEqual([other]);
 	});
 });
 
 describe("restart_script", () => {
-	test("node.script: stops, waits, starts, waits", async () => {
-		expect(answered(await restartScript(info, file("news.mjs"), SOON))).toEqual({
+	test("node.script: stops, waits, starts, waits, and looks once more", async () => {
+		expect(answered(await restartScript(info, file("news.mjs"), PROCESS))).toEqual({
 			path: file("news.mjs"),
 			boxes: 1,
 			running: true,
@@ -279,36 +300,54 @@ describe("restart_script", () => {
 		expect(steps()).toEqual(["get_files", "control_script stop", "get_running", "control_script start", "get_running"]);
 	});
 
-	test("v8: recompiles, and has no process to report on", async () => {
-		expect(answered(await restartScript(info, file("dmx.js"), SOON))).toEqual({
+	test("stops a script that does not seem to run, too: a second process may", async () => {
+		max.scripts = [{ ...script("node.script", "news.mjs"), running: false }];
+		expect(answered(await restartScript(info, file("news.mjs"), PROCESS))).toMatchObject({ running: true });
+		expect(steps()).toContain("control_script stop");
+	});
+
+	test("v8: compiles the file by its full path, and has no process to report on", async () => {
+		expect(answered(await restartScript(info, file("dmx.js"), PROCESS))).toEqual({
 			path: file("dmx.js"),
 			boxes: 1,
 			running: null,
 		});
-		expect(seen).toEqual(["get_files", "control_script compile"]);
+		expect(seen).toEqual(["get_files", "compile_script"]);
+		expect(compiled).toEqual([file("dmx.js")]);
 	});
 
 	test("refuses a file no box runs, and one that is not there", async () => {
-		expect(failure(await restartScript(info, file("unused.js"), SOON))).toContain('No script box in "main" runs');
-		expect(failure(await restartScript(info, file("gone.js"), SOON))).toContain("Not the absolute path of an existing");
+		expect(failure(await restartScript(info, file("unused.js"), PROCESS))).toContain('No script box in "main" runs');
+		expect(failure(await restartScript(info, file("gone.js"), PROCESS))).toContain(
+			"Not the absolute path of an existing",
+		);
 		expect(seen).toEqual(["get_files"]);
 	});
 
 	test("does not start a script that did not stop", async () => {
 		max.ignores = ["stop"];
-		expect(failure(await restartScript(info, file("news.mjs"), BRIEF))).toContain("was not started again");
+		expect(failure(await restartScript(info, file("news.mjs"), { ...PROCESS, change: BRIEF }))).toContain(
+			"was not started again. Max did not report it stopped",
+		);
 		expect(seen).not.toContain("control_script start");
 	});
 
-	test("fails when the script does not come up", async () => {
+	test("fails when the script does not come up, or ends right after, and says where to look", async () => {
 		max.ignores = ["start"];
-		const report = JSON.parse(failure(await restartScript(info, file("news.mjs"), ENOUGH_FOR_ONE)) ?? "{}");
-		expect(report).toEqual({
-			error: expect.stringContaining("Read get_console"),
-			path: file("news.mjs"),
-			boxes: 1,
-			running: false,
-		});
+		const late = failure(await restartScript(info, file("news.mjs"), { ...PROCESS, change: ENOUGH_FOR_ONE }));
+		expect(late).toContain("Max did not report it running");
+		expect(late).toContain("node --check");
+		Object.assign(max, start(), { crashes: true });
+		expect(failure(await restartScript(info, file("news.mjs"), { ...PROCESS, hold: BRIEF }))).toContain(
+			"It ended right after the start",
+		);
+	});
+
+	test("says at once that the patch is not seen any more", async () => {
+		max.lost = 'Edits go to the patch "main"';
+		expect(failure(await restartScript(info, file("news.mjs"), PROCESS))).toContain(
+			'was told to stop, and was not started again. Edits go to the patch "main"',
+		);
 	});
 });
 

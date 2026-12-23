@@ -37,7 +37,7 @@ export function registerNavigationTools(server: McpServer): void {
 		{
 			title: "Open patches",
 			description:
-				"Patcher windows open in Max that can be edited: `title`, `path` (its file, null when never saved), and `target: true` for the one edits go to. While Max is in the background a newly opened patch can be missing: it shows up once Max has been in front.",
+				"Patcher windows open in Max that can be edited: `title`, `path` (its file, null when never saved), and `target: true` for the one edits go to (on none: the chosen patch is closed, and edits are refused). A patch opened while Max is in the background can be missing: it shows up once Max has been in front.",
 			inputSchema: z.object({}),
 			annotations: READ,
 		},
@@ -49,7 +49,7 @@ export function registerNavigationTools(server: McpServer): void {
 		{
 			title: "Choose patch",
 			description:
-				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
+				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Edits never move to another patch by themselves: when the chosen one is closed, they are refused. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
 			inputSchema: z.object({ title: z.string().nullable().describe("Exact title from list_patches, or null") }),
 			annotations: WRITE,
 		},

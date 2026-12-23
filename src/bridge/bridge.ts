@@ -33,7 +33,7 @@ import { leaveHosts } from "./host.ts";
 import { startHttp, stopOwnHttp } from "./http.ts";
 import { stopTracking, trackFocus } from "./target.ts";
 
-const VERSION = "v39";
+const VERSION = "v40";
 
 // The [v8] object is the global object of its script (`this` in the global
 // code of a plain script; a bundle has no such `this`).

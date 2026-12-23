@@ -8,8 +8,8 @@ import type { ScriptRef } from "../shared/bridge-contract.ts";
 
 interface PatcherLike {
 	/** "" for a patcher that is not a file: an unsaved patch, or a [p name], which belongs to the file around it */
-	readonly filepath: string;
-	readonly wind: { readonly dirty: boolean | 0 | 1 };
+	readonly filepath: string | undefined;
+	readonly wind: { readonly dirty: 0 | 1 };
 }
 
 interface BoxLike<P> {
@@ -46,7 +46,8 @@ export function firstArgument(boxtext: string): string | null {
 	return (quoted ?? plain ?? "").replace(/\\(.)/g, "$1") || null;
 }
 
-function scriptFile(box: BoxLike<unknown>): string | null {
+/** The file a box runs, as the box names it; `null` for a box that runs none. */
+export function scriptFile(box: BoxLike<unknown>): string | null {
 	if (FILE_IN_TEXT.includes(box.maxclass)) return firstArgument(box.boxtext);
 	if (!FILE_IN_ATTRIBUTE.includes(box.maxclass)) return null;
 	const file = box.getattr("filename");
@@ -62,8 +63,7 @@ export function atomsOf(value: unknown): (string | number)[] {
 // Anything but a clear "not modified" counts as unsaved: closing would lose the edits.
 function isUnsaved(level: PatcherLike): boolean {
 	try {
-		const { dirty } = level.wind;
-		return dirty !== 0 && dirty !== false;
+		return level.wind.dirty !== 0;
 	} catch {
 		return true;
 	}
@@ -88,7 +88,7 @@ export function contentsOf<P extends PatcherLike, B extends BoxLike<P>>(
 			else visit(inside, path, repeated);
 		}
 	};
-	visit(top, top.filepath, false);
+	visit(top, top.filepath ?? "", false);
 	const [itself, ...patchers] = [...files].map(([path, unsaved]) => ({ path, unsaved }));
 	return { unsaved: itself?.unsaved ?? true, patchers, scripts };
 }

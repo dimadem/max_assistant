@@ -14,8 +14,8 @@ import type { Connection, PatchContext } from "../shared/patch.ts";
 import { sameObj } from "./box.ts";
 import type { Handlers, Outcome } from "./handler.ts";
 import { sameLevel } from "./location.ts";
-import { nameInUse, rememberText, resolveById, snapshot, uniqueName } from "./snapshot.ts";
-import { refreshEntries, targetToEdit } from "./target.ts";
+import { nameInUse, notFound, rememberText, resolveById, snapshot, uniqueName } from "./snapshot.ts";
+import { findTarget, openTarget } from "./target.ts";
 
 type Params<K extends BridgeMutation> = BridgeCommands[K]["params"];
 /** What the edit of a mutation gives: its result but for the snapshot, which `mutation` adds. */
@@ -62,7 +62,7 @@ function createOne(
 	}
 	const id = varname || uniqueName(level, name || (isObject ? "mcp" : spec.box));
 	obj.varname = id;
-	if (!isObject) rememberText(id, spec.text);
+	if (!isObject) rememberText(level.getnamed(id) ?? obj, spec.text);
 	return { ok: true, id, obj, maxclass: obj.maxclass };
 }
 
@@ -94,9 +94,9 @@ function connectObjs(level: Patcher, src: Maxobj, outlet: number, dst: Maxobj, i
 // The two objects of a cord.
 function resolveCord(level: Patcher, cord: Connection): Outcome<{ src: Maxobj; dst: Maxobj }> {
 	const src = resolveById(level, cord.from);
-	if (!src) return { ok: false, error: `source object not found: ${cord.from}` };
+	if (!src) return { ok: false, error: `source ${notFound(cord.from)}` };
 	const dst = resolveById(level, cord.to);
-	if (!dst) return { ok: false, error: `destination object not found: ${cord.to}` };
+	if (!dst) return { ok: false, error: `destination ${notFound(cord.to)}` };
 	return { ok: true, src, dst };
 }
 
@@ -124,7 +124,7 @@ function disconnectObjects(cmd: Params<"disconnect_objects">, level: Patcher): E
 
 function deleteObject(cmd: Params<"delete_object">, level: Patcher): Edited<"delete_object"> {
 	const obj = resolveById(level, cmd.id);
-	if (!obj) return { ok: false, error: `object not found: ${cmd.id}` };
+	if (!obj) return { ok: false, error: notFound(cmd.id) };
 	level.remove(obj);
 	return { ok: true };
 }
@@ -148,8 +148,7 @@ function createFragment(cmd: Params<"create_fragment">, level: Patcher): Edited<
 	for (const c of cmd.connections) {
 		const src = resolve(c.from);
 		const dst = resolve(c.to);
-		const error =
-			src && dst ? connectObjs(level, src, c.outlet, dst, c.inlet) : `object not found: ${src ? c.to : c.from}`;
+		const error = src && dst ? connectObjs(level, src, c.outlet, dst, c.inlet) : notFound(src ? c.to : c.from);
 		if (error) failed.connections.push({ from: c.from, outlet: c.outlet, to: c.to, inlet: c.inlet, error });
 		else connected++;
 	}
@@ -164,13 +163,14 @@ function mutation<Cmd, Result>(
 	edit: (cmd: Cmd, level: Patcher) => Outcome<Result>,
 ): (cmd: Cmd) => Outcome<Result & { context: PatchContext }> {
 	return (cmd) => {
-		const target = targetToEdit();
+		const found = findTarget();
+		if (!found.ok) return found;
+		const target = found.target ?? openTarget();
 		const at = sameLevel(target);
 		if (!at.ok) return at;
 		const result = edit(cmd, at.level);
-		refreshEntries(target);
 		if (!result.ok) return result;
-		target.message("dirty");
+		target.p.message("dirty");
 		return { ...result, context: snapshot(at.level) };
 	};
 }

@@ -152,7 +152,10 @@ export interface BridgeCommands {
 			scripts: ScriptBox[];
 		};
 	};
-	/** Asks Max to open a patcher file. The window shows up later: list_patches then has it. */
+	/**
+	 * Asks Max to open a patcher file, and locks edits to it: until its window
+	 * shows up in list_patches, commands on the target are refused.
+	 */
 	open_patch: { params: { path: string }; result: Nothing };
 	/**
 	 * Asks Max to write the target patch to its file `path`. Refused for a patch that was never saved.
@@ -163,20 +166,16 @@ export interface BridgeCommands {
 	 * Asks Max to close the target patch, to open it again from its file `path`:
 	 * refused when that would lose something (edits not saved in the patch or in
 	 * a file inside it, a patch without a file) or close the bridge. Once it has
-	 * closed, list_patches no longer has it.
+	 * closed, list_patches no longer has it. It stays the target: commands on it
+	 * are refused until it is open again or another patch is chosen.
 	 */
 	close_patch: { params: Empty; result: { path: string } };
 	/** The node.script boxes of these scripts in the target patch, at any depth and in every instance: how many, and how many have a running process. */
 	get_running: { params: { scripts: ScriptRef[] }; result: { boxes: number; running: number } };
-	/**
-	 * Tells every box of these scripts, found as in get_running: `stop` and
-	 * `start` go to node.script, `compile` to the others. `boxes` is how many
-	 * were told. A process stops and starts later: get_running then shows it.
-	 */
-	control_script: {
-		params: { scripts: ScriptRef[]; action: "stop" | "start" | "compile" };
-		result: { boxes: number };
-	};
+	/** Tells the boxes get_running counts to stop or start their process, whatever `running` says. It does so a moment later: get_running then shows it. */
+	control_script: { params: { scripts: ScriptRef[]; action: "stop" | "start" }; result: { boxes: number } };
+	/** Makes the js, v8, jsui and v8ui boxes of these scripts, found the same way, read their file again. `path` is that file on disk, as a POSIX path. */
+	compile_script: { params: { scripts: ScriptRef[]; path: string }; result: { boxes: number } };
 	/** Go into the subpatcher box `id` of the current level. */
 	open_subpatcher: { params: { id: string }; result: Snapshot };
 	/** Go up one level. */

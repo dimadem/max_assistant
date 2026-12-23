@@ -158,37 +158,19 @@
   function cleanTitle(title) {
     return title.replace(/\s*\((unlocked|presentation|locked)\)\s*$/i, "");
   }
-  function remember(p) {
-    let sentinel = null;
-    let title = "";
-    let path = "";
-    try {
-      const first = p.firstobject;
-      if (first?.valid)
-        sentinel = first;
-      title = cleanTitle(p.wind.title || p.name);
-      path = p.filepath;
-    } catch {}
-    return { p, title, path, sentinel };
+  function read(p) {
+    return { p, title: cleanTitle(p.wind.title || p.name), path: p.filepath ?? "", first: p.firstobject };
   }
-  function safeValid(obj) {
-    try {
-      return obj.valid === 1;
-    } catch {
-      return false;
-    }
+  function isOpen(p) {
+    return typeof p.filepath === "string";
   }
-  function alive(e) {
-    return !!e && (e.sentinel ? safeValid(e.sentinel) : true);
+  function isSame(a, b) {
+    if (a.first === b.first)
+      return a.first !== null || a.path === b.path && a.title === b.title;
+    return a.path !== "" && a.path === b.path;
   }
   function samePatcher(a, b) {
-    if (a === b)
-      return true;
-    try {
-      return a.wind.title === b.wind.title && a.filepath === b.filepath;
-    } catch {
-      return false;
-    }
+    return a === b || a.wind.title === b.wind.title && a.filepath === b.filepath;
   }
 
   // src/bridge/shared.ts
@@ -219,17 +201,16 @@
   }
   var ownHost = null;
   function bridgeHosts() {
-    let hosts = shared.hosts ?? [];
+    const hosts = (shared.hosts ?? []).filter(isOpen);
     if (!ownHost) {
-      ownHost = { ...remember(ownTop()), sentinel: globalThis.box };
-      hosts = [...hosts, ownHost];
+      ownHost = ownTop();
+      hosts.push(ownHost);
     }
-    hosts = hosts.filter(alive);
     shared.hosts = hosts;
     return hosts;
   }
   function isHost(p, hosts) {
-    return hosts.some((host) => samePatcher(p, host.p));
+    return hosts.some((host) => samePatcher(p, host));
   }
   function leaveHosts() {
     shared.hosts = (shared.hosts ?? []).filter((host) => host !== ownHost);
@@ -259,8 +240,7 @@
   }
   function isUnsaved(level) {
     try {
-      const { dirty } = level.wind;
-      return dirty !== 0 && dirty !== false;
+      return level.wind.dirty !== 0;
     } catch {
       return true;
     }
@@ -284,50 +264,9 @@
           visit(inside, path, repeated);
       }
     };
-    visit(top, top.filepath, false);
+    visit(top, top.filepath ?? "", false);
     const [itself, ...patchers] = [...files].map(([path, unsaved]) => ({ path, unsaved }));
     return { unsaved: itself?.unsaved ?? true, patchers, scripts };
-  }
-
-  // src/bridge/ids.ts
-  var registry = [];
-  var nextObjId = 1;
-  function clearIds() {
-    registry = [];
-    nextObjId = 1;
-  }
-  function idFor(obj) {
-    if (obj.varname)
-      return obj.varname;
-    for (const r of registry) {
-      if (sameObj(r.obj, obj)) {
-        r.obj = obj;
-        return r.id;
-      }
-    }
-    const id = `obj-${nextObjId++}`;
-    registry.push({ obj, id });
-    return id;
-  }
-  function pruneIds(objs) {
-    registry = registry.filter((r) => safeValid(r.obj) && objs.some((o) => sameObj(o, r.obj)));
-  }
-  function registered(id) {
-    return registry.find((r) => r.id === id)?.obj ?? null;
-  }
-
-  // src/bridge/open-patches.ts
-  function samePatch(a, b) {
-    return a.path === b.path && (a.path !== "" || a.title === b.title);
-  }
-  function withSeen(known, seen) {
-    const unseen = [...known];
-    for (const patch of seen) {
-      const at = unseen.findIndex((other) => samePatch(other, patch));
-      if (at >= 0)
-        unseen.splice(at, 1);
-    }
-    return [...unseen, ...seen];
   }
 
   // src/bridge/location.ts
@@ -355,10 +294,8 @@
   function where() {
     return { patch: located?.title ?? "", path: location.map((step) => step.name) };
   }
-  function leaveTo(patch) {
-    located = patch;
+  function toTopLevel() {
     location = [];
-    clearIds();
   }
   function followLocation(target) {
     let level = target;
@@ -373,19 +310,17 @@
     return level;
   }
   function currentLevel(target) {
-    const { title, path } = remember(target);
-    const level = located && samePatch(located, { title, path }) ? followLocation(target) : null;
-    if (level) {
-      located = { title, path };
+    const level = located && isSame(located, target) ? followLocation(target.p) : null;
+    located = target;
+    if (level)
       return level;
-    }
     const lost = location.length > 0;
-    leaveTo({ title, path });
-    return lost ? null : target;
+    toTopLevel();
+    return lost ? null : target.p;
   }
   var LOST_LEVEL = {
     ok: false,
-    error: "The subpatcher you were in is gone (deleted, or another patch is the target now). You are at the top level: read the patch again."
+    error: "The subpatcher you were in is gone (deleted, not in the file Max read again, or another patch is the target now). You are at the top level: read the patch again."
   };
   function sameLevel(target) {
     const level = currentLevel(target);
@@ -393,133 +328,63 @@
   }
   function enter(box) {
     location.push({ varname: box.varname, maxclass: box.maxclass, rect: box.rect, name: "" });
-    clearIds();
   }
   function leave() {
     if (location.length === 0)
       return false;
     location.pop();
-    clearIds();
     return true;
   }
 
-  // src/bridge/snapshot.ts
-  var knownText = new Map;
-  function rememberText(varname, text) {
-    knownText.set(varname, text);
-  }
-  function forgetTexts() {
-    knownText.clear();
-  }
-  function isSelected(obj) {
-    try {
-      return obj.selected === 1;
-    } catch {
-      return false;
-    }
-  }
-  function boxText(obj) {
-    try {
-      return obj.boxtext || "";
-    } catch {
-      return "";
-    }
-  }
-  function identify(level) {
-    const objs = listObjects(level);
-    pruneIds(objs);
-    return objs.map((obj) => ({ obj, id: idFor(obj) }));
-  }
-  function snapshot(level) {
-    const listed = identify(level);
-    const idOf = (o) => listed.find(({ obj }) => sameObj(obj, o))?.id ?? null;
-    const boxes = listed.map(({ obj, id }) => ({
-      id,
-      maxclass: obj.maxclass,
-      text: boxText(obj) || (knownText.get(obj.varname) ?? ""),
-      rect: xywh(obj.rect),
-      inlets: null,
-      outlets: null,
-      selected: isSelected(obj),
-      subpatcher: isSubpatcher(obj)
-    }));
-    const connections = [];
-    for (const { obj, id } of listed) {
-      for (const c of obj.patchcords.outputs) {
-        const to = idOf(c.dstobject);
-        if (to)
-          connections.push({ from: id, outlet: c.srcoutlet, to, inlet: c.dstinlet });
-      }
-    }
-    return { ...where(), boxes, connections };
-  }
-  function resolveById(level, id) {
-    if (!id)
-      return null;
-    let obj = level.getnamed(id);
-    if (!obj?.maxclass) {
-      identify(level);
-      obj = registered(id);
-    }
-    if (!obj?.maxclass)
-      return null;
-    return sameObj(obj, hostBox()) ? null : obj;
-  }
-  function nameInUse(level, name) {
-    return !!level.getnamed(name)?.maxclass;
-  }
-  function uniqueName(level, base) {
-    const clean = base.replace(/[^A-Za-z0-9_]/g, "_");
-    if (!nameInUse(level, clean))
-      return clean;
-    for (let i = 2;i < 1e4; i++) {
-      const n = `${clean}_${i}`;
-      if (!nameInUse(level, n))
-        return n;
-    }
-    return `${clean}_${Date.now()}`;
-  }
-
   // src/bridge/target.ts
-  var createdTarget = null;
-  var lastFocused = null;
   var pinned = null;
-  var openPatches = [];
-  var behind = [];
-  function patchWindows(wind, hosts) {
-    const entries = [];
+  var focused = null;
+  var windows = [];
+  var NO_TARGET = "No patch is chosen: click its window in Max, choose an open one with select_patch, or open a file with open_patch.";
+  function notOpen({ title, path }) {
+    return `Edits go to the patch "${title}" (${path || "never saved"}), but it is not open: it was closed, or Max has not shown its window yet. No other patch is used instead. Open it with open_patch, choose another with select_patch, or follow the window the user goes to: select_patch with null.`;
+  }
+  function patchWindows(wind) {
+    const hosts = bridgeHosts();
+    const patches = [];
     for (let w = wind;w; w = w.next) {
       const p = w.assoc;
       if (!p.box && !isHost(p, hosts))
-        entries.push(remember(p));
+        patches.push(read(p));
     }
-    return entries;
+    return patches;
   }
-  function readWindows() {
-    const hosts = bridgeHosts();
+  function forget(closed) {
+    windows = windows.filter((patch) => patch.p !== closed.p && !isSame(patch, closed));
+    for (const chosen of [pinned, focused])
+      if (chosen && isSame(chosen, closed))
+        chosen.p = null;
+  }
+  function openPatches() {
     const front = max.frontpatcher;
-    const known = front ? [] : openPatches.filter((e) => e.sentinel !== null || !behind.includes(e));
-    const seen = patchWindows(front ? front.wind : ownTop().wind, hosts);
-    behind = front ? [] : seen;
-    openPatches = withSeen(known, seen);
-  }
-  function listed(e) {
-    return e && (e.sentinel || openPatches.some((open) => samePatch(open, e))) ? e : null;
+    const seen = patchWindows((front ?? ownTop()).wind);
+    const isSeen = (patch) => seen.some((other) => isSame(other, patch));
+    for (const patch of front ? [] : windows) {
+      if (isSeen(patch))
+        continue;
+      if (!isOpen(patch.p))
+        forget(patch);
+      else if (!isSeen(read(patch.p)))
+        seen.push(read(patch.p));
+    }
+    windows = seen;
+    return windows;
   }
   var focusTracker = new Task(() => {
     try {
       const hosts = bridgeHosts();
       const front = max.frontpatcher;
-      if (front) {
-        const top = topLevel(front);
-        if (!isHost(top, hosts))
-          lastFocused = remember(top);
-        readWindows();
-        pinned = listed(pinned);
-        lastFocused = listed(lastFocused);
-      }
-      if (isStandalone())
-        forgetClosed();
+      if (!front || !isStandalone())
+        return;
+      openPatches();
+      const top = topLevel(front);
+      if (!isHost(top, hosts))
+        focused = read(top);
     } catch {}
   });
   function trackFocus() {
@@ -529,42 +394,52 @@
   function stopTracking() {
     focusTracker.cancel();
   }
-  function lock(entry) {
-    pinned = entry;
-  }
-  function forgetClosed() {
-    if (!alive(pinned))
-      pinned = null;
-    if (!alive(lastFocused))
-      lastFocused = null;
-    if (!alive(createdTarget))
-      createdTarget = null;
-    openPatches = openPatches.filter(alive);
-  }
-  function pickEntry() {
-    if (!isStandalone())
+  function current(chosen) {
+    if (chosen.p && !isOpen(chosen.p))
+      forget(chosen);
+    if (!chosen.p && chosen.path) {
+      const [again, ...others] = openPatches().filter((patch) => patch.path === chosen.path);
+      if (again && !others.length)
+        chosen.p = again.p;
+    }
+    if (!chosen.p)
       return null;
-    forgetClosed();
-    return pinned || lastFocused || createdTarget;
+    const now = read(chosen.p);
+    Object.assign(chosen, now);
+    return now;
   }
-  function knownPatches() {
-    forgetClosed();
-    try {
-      readWindows();
-    } catch {}
-    const created = createdTarget;
-    return !created || openPatches.some((e) => samePatch(e, created)) ? openPatches : [...openPatches, created];
+  function lock(patch) {
+    pinned = patch && { ...patch };
+    if (!patch && focused && !current(focused))
+      focused = null;
+  }
+  function lockTo(path) {
+    pinned = { p: null, title: (path.split("/").pop() ?? path).replace(/\.maxpat$/, ""), path, first: null };
+  }
+  function findTarget() {
+    if (!isStandalone())
+      return { ok: true, target: read(ownTop()) };
+    const chosen = pinned ?? focused;
+    if (!chosen)
+      return { ok: true, target: null };
+    const target = current(chosen);
+    return target ? { ok: true, target } : { ok: false, error: notOpen(chosen) };
+  }
+  function needTarget() {
+    const found = findTarget();
+    if (!found.ok)
+      return found;
+    return found.target ? { ok: true, target: found.target } : { ok: false, error: NO_TARGET };
   }
   function listPatches() {
-    const target = isStandalone() ? pickEntry() : remember(ownTop());
-    const patches = isStandalone() ? knownPatches() : [remember(ownTop())];
-    return patches.map((e) => ({ title: e.title, path: e.path || null, target: !!target && samePatch(e, target) }));
-  }
-  function pickTarget() {
-    if (!isStandalone())
-      return ownTop();
-    const e = pickEntry();
-    return e ? e.p : null;
+    const found = findTarget();
+    const target = found.ok ? found.target : null;
+    const patches = isStandalone() ? openPatches() : [read(ownTop())];
+    return patches.map((patch) => ({
+      title: patch.title,
+      path: patch.path || null,
+      target: target !== null && isSame(patch, target)
+    }));
   }
   function openTarget() {
     const p = new Patcher;
@@ -578,35 +453,20 @@
     });
     place.interval = 50;
     place.repeat(20);
-    createdTarget = { ...remember(p), title: "assistant work" };
+    const target = { ...read(p), title: "assistant work" };
+    focused = { ...target };
+    windows.push(target);
     post(`bridge: opened a new patcher for the assistant
 `);
-    return p;
-  }
-  function targetToEdit() {
-    return pickTarget() ?? openTarget();
-  }
-  function refreshEntries(target) {
-    const edited = remember(target);
-    for (const e of [pinned, lastFocused, createdTarget, ...openPatches]) {
-      if (e && samePatch(e, edited))
-        e.sentinel = edited.sentinel;
-    }
+    return target;
   }
   function closeTarget(target) {
-    const closing = remember(target);
-    const others = (e) => e && !samePatch(e, closing) ? e : null;
-    pinned = others(pinned);
-    lastFocused = others(lastFocused);
-    createdTarget = others(createdTarget);
-    openPatches = openPatches.filter(others);
-    if (closing.sentinel)
-      openPatches.push(closing);
-    target.message("wclose");
+    pinned = { ...target };
+    forget(target);
+    target.p.message("wclose");
   }
 
   // src/bridge/files.ts
-  var NO_TARGET = "No patch is chosen: click its window in Max, choose an open one with select_patch, or open a file with open_patch.";
   var nameOf = (path) => path.split("/").pop() ?? path;
   function findFile(name) {
     const f = new File(name, "read");
@@ -618,11 +478,11 @@
   }
   var fileCommands = {
     get_files() {
-      const target = pickTarget();
-      if (!target)
-        return { ok: false, error: NO_TARGET };
-      const { title, path } = remember(target);
-      const { unsaved, patchers, scripts } = contentsOf(target, listObjects);
+      const found = needTarget();
+      if (!found.ok)
+        return found;
+      const { title, path, p } = found.target;
+      const { unsaved, patchers, scripts } = contentsOf(p, listObjects);
       return {
         ok: true,
         patch: { title, path: path || null, unsaved },
@@ -642,49 +502,128 @@
           ok: false,
           error: "The bridge lives in the patch it edits: it can't work on another one. Open it in Max by hand."
         };
+      lockTo(cmd.path);
       messnamed("max", "openfile", `max_assistant_${Date.now()}`, cmd.path);
       return { ok: true };
     },
     save_patch() {
-      const target = pickTarget();
-      if (!target)
-        return { ok: false, error: NO_TARGET };
-      const path = target.filepath;
+      const found = needTarget();
+      if (!found.ok)
+        return found;
+      const { path, p } = found.target;
       if (!path)
         return {
           ok: false,
           error: "This patch was never saved: Max would ask where to put it. Ask the user to save it once (File > Save)."
         };
-      const { unsaved } = contentsOf(target, listObjects);
+      const { unsaved } = contentsOf(p, listObjects);
       if (unsaved)
-        target.message("write");
+        p.message("write");
       return { ok: true, path, asked: unsaved };
     },
     close_patch() {
-      const target = pickTarget();
-      if (!target)
-        return { ok: false, error: NO_TARGET };
+      const found = needTarget();
+      if (!found.ok)
+        return found;
       if (!isStandalone())
         return {
           ok: false,
           error: "The bridge lives in this patch and would close with it. Ask the user to close and open the patch by hand."
         };
-      const path = target.filepath;
+      const { path, p } = found.target;
       if (!path)
         return { ok: false, error: "This patch was never saved: there is no file to open it from again." };
-      const { unsaved, patchers } = contentsOf(target, listObjects);
+      const { unsaved, patchers } = contentsOf(p, listObjects);
       const modified = [{ path, unsaved }, ...patchers].filter((file) => file.unsaved).map((file) => nameOf(file.path));
       if (modified.length)
         return {
           ok: false,
-          error: `Edits in Max that are not saved would be lost: ${modified.join(", ")} (paths: get_project_files, \`unsaved: true\`). save_patch saves the patch itself, overwriting its file; a file inside it the user saves or closes in Max. Ask the user which version to keep.`
+          error: `Max has unsaved changes that closing would lose: ${modified.join(", ")} (paths: get_project_files, \`unsaved: true\`). They may be edits, or only Max's mark on a patcher whose node.script or v8 file changed on disk: Max does not tell which. Ask the user. save_patch saves the patch itself; a file inside it the user saves in Max.`
         };
-      leaveTo(null);
-      forgetTexts();
-      closeTarget(target);
+      toTopLevel();
+      closeTarget(found.target);
       return { ok: true, path };
     }
   };
+
+  // src/bridge/ids.ts
+  var given = new Map;
+  var count = 0;
+  function identify(objs) {
+    const listed = objs.map((obj) => ({ obj, id: obj.varname || (given.get(obj) ?? `obj-${++count}`) }));
+    given = new Map(listed.filter(({ obj }) => !obj.varname).map(({ obj, id }) => [obj, id]));
+    return listed;
+  }
+
+  // src/bridge/snapshot.ts
+  var written = new Map;
+  function rememberText(obj, text) {
+    written.set(obj, text);
+  }
+  function isSelected(obj) {
+    try {
+      return obj.selected === 1;
+    } catch {
+      return false;
+    }
+  }
+  function boxText(obj) {
+    try {
+      return obj.boxtext || "";
+    } catch {
+      return "";
+    }
+  }
+  function snapshot(level) {
+    const listed = identify(listObjects(level));
+    const idOf = (o) => listed.find(({ obj }) => sameObj(obj, o))?.id ?? null;
+    const boxes = listed.map(({ obj, id }) => ({
+      id,
+      maxclass: obj.maxclass,
+      text: boxText(obj) || (written.get(obj) ?? ""),
+      rect: xywh(obj.rect),
+      inlets: null,
+      outlets: null,
+      selected: isSelected(obj),
+      subpatcher: isSubpatcher(obj)
+    }));
+    const connections = [];
+    for (const { obj, id } of listed) {
+      for (const c of obj.patchcords.outputs) {
+        const to = idOf(c.dstobject);
+        if (to)
+          connections.push({ from: id, outlet: c.srcoutlet, to, inlet: c.dstinlet });
+      }
+    }
+    return { ...where(), boxes, connections };
+  }
+  function resolveById(level, id) {
+    if (!id)
+      return null;
+    const named = level.getnamed(id);
+    const obj = named?.maxclass ? named : identify(listObjects(level)).find((listed) => listed.id === id)?.obj;
+    if (!obj?.maxclass)
+      return null;
+    return sameObj(obj, hostBox()) ? null : obj;
+  }
+  function notFound(id) {
+    const hint = /^obj-\d+$/.test(id) ? " (the ids may be new: read the patch again)" : "";
+    return `object not found: ${id}${hint}`;
+  }
+  function nameInUse(level, name) {
+    return !!level.getnamed(name)?.maxclass;
+  }
+  function uniqueName(level, base) {
+    const clean = base.replace(/[^A-Za-z0-9_]/g, "_");
+    if (!nameInUse(level, clean))
+      return clean;
+    for (let i = 2;i < 1e4; i++) {
+      const n = `${clean}_${i}`;
+      if (!nameInUse(level, n))
+        return n;
+    }
+    return `${clean}_${Date.now()}`;
+  }
 
   // src/bridge/mutations.ts
   function isBogus(obj) {
@@ -723,7 +662,7 @@
     const id = varname || uniqueName(level, name || (isObject ? "mcp" : spec.box));
     obj.varname = id;
     if (!isObject)
-      rememberText(id, spec.text);
+      rememberText(level.getnamed(id) ?? obj, spec.text);
     return { ok: true, id, obj, maxclass: obj.maxclass };
   }
   function hasCord(src, outlet, dst, inlet) {
@@ -749,10 +688,10 @@
   function resolveCord(level, cord) {
     const src = resolveById(level, cord.from);
     if (!src)
-      return { ok: false, error: `source object not found: ${cord.from}` };
+      return { ok: false, error: `source ${notFound(cord.from)}` };
     const dst = resolveById(level, cord.to);
     if (!dst)
-      return { ok: false, error: `destination object not found: ${cord.to}` };
+      return { ok: false, error: `destination ${notFound(cord.to)}` };
     return { ok: true, src, dst };
   }
   function createObject(cmd, level) {
@@ -779,7 +718,7 @@
   function deleteObject(cmd, level) {
     const obj = resolveById(level, cmd.id);
     if (!obj)
-      return { ok: false, error: `object not found: ${cmd.id}` };
+      return { ok: false, error: notFound(cmd.id) };
     level.remove(obj);
     return { ok: true };
   }
@@ -801,7 +740,7 @@
     for (const c of cmd.connections) {
       const src = resolve(c.from);
       const dst = resolve(c.to);
-      const error = src && dst ? connectObjs(level, src, c.outlet, dst, c.inlet) : `object not found: ${src ? c.to : c.from}`;
+      const error = src && dst ? connectObjs(level, src, c.outlet, dst, c.inlet) : notFound(src ? c.to : c.from);
       if (error)
         failed.connections.push({ from: c.from, outlet: c.outlet, to: c.to, inlet: c.inlet, error });
       else
@@ -811,15 +750,17 @@
   }
   function mutation(edit) {
     return (cmd) => {
-      const target = targetToEdit();
+      const found = findTarget();
+      if (!found.ok)
+        return found;
+      const target = found.target ?? openTarget();
       const at = sameLevel(target);
       if (!at.ok)
         return at;
       const result = edit(cmd, at.level);
-      refreshEntries(target);
       if (!result.ok)
         return result;
-      target.message("dirty");
+      target.p.message("dirty");
       return { ...result, context: snapshot(at.level) };
     };
   }
@@ -838,9 +779,12 @@
   var NO_PATCH = "No patch window found besides the assistant. A new one will be opened on the first edit.";
   var navigation = {
     get_context() {
-      const target = pickTarget();
+      const found = findTarget();
+      if (!found.ok)
+        return found;
+      const { target } = found;
       if (target)
-        return { ok: true, context: snapshot(currentLevel(target) || target), note: null };
+        return { ok: true, context: snapshot(currentLevel(target) ?? target.p), note: null };
       return { ok: true, context: EMPTY_PATCH, note: NO_PATCH };
     },
     list_patches() {
@@ -853,7 +797,7 @@
       if (title === null && path === null)
         lock(null);
       else {
-        const [chosen, ...others] = knownPatches().filter((e) => path === null ? e.title === title : e.path === path);
+        const [chosen, ...others] = openPatches().filter((e) => path === null ? e.title === title : e.path === path);
         if (!chosen || others.length) {
           const titles = listPatches().map((p) => `"${p.title}"`);
           return {
@@ -863,19 +807,19 @@
         }
         lock(chosen);
       }
-      leaveTo(null);
+      toTopLevel();
       return { ok: true, patches: listPatches() };
     },
     open_subpatcher(cmd) {
-      const target = pickTarget();
-      if (!target)
-        return { ok: false, error: NO_PATCH };
-      const at = sameLevel(target);
+      const found = needTarget();
+      if (!found.ok)
+        return found;
+      const at = sameLevel(found.target);
       if (!at.ok)
         return at;
       const box = resolveById(at.level, cmd.id);
       if (!box)
-        return { ok: false, error: `object not found: ${cmd.id}` };
+        return { ok: false, error: notFound(cmd.id) };
       if (!isSubpatcher(box)) {
         return {
           ok: false,
@@ -883,18 +827,18 @@
         };
       }
       enter(box);
-      return arrive(target);
+      return arrive(found.target);
     },
     close_subpatcher() {
-      const target = pickTarget();
-      if (!target)
-        return { ok: false, error: NO_PATCH };
-      const at = sameLevel(target);
+      const found = needTarget();
+      if (!found.ok)
+        return found;
+      const at = sameLevel(found.target);
       if (!at.ok)
         return at;
       if (!leave())
         return { ok: false, error: "already at the top level" };
-      return arrive(target);
+      return arrive(found.target);
     }
   };
   function arrive(target) {
@@ -904,33 +848,41 @@
 
   // src/bridge/scripts.ts
   function boxesOf(target, wanted) {
-    const boxes = contentsOf(target, listObjects).scripts.filter(({ file, patcher }) => wanted.some((ref) => ref.file === file && ref.patcher === patcher)).map(({ box }) => box);
+    const { scripts } = contentsOf(target, listObjects);
+    const found = scripts.filter(({ file, patcher }) => wanted.some((ref) => ref.file === file && ref.patcher === patcher));
     return {
-      node: boxes.filter((box) => box.maxclass === NODE),
-      compiled: boxes.filter((box) => box.maxclass !== NODE)
+      node: found.filter(({ box }) => box.maxclass === NODE).map(({ box }) => box),
+      compiled: found.filter(({ box }) => box.maxclass !== NODE)
     };
   }
   var scriptCommands = {
     get_running(cmd) {
-      const target = pickTarget();
-      if (!target)
-        return { ok: false, error: NO_TARGET };
-      const { node } = boxesOf(target, cmd.scripts);
+      const found = needTarget();
+      if (!found.ok)
+        return found;
+      const { node } = boxesOf(found.target.p, cmd.scripts);
       return { ok: true, boxes: node.length, running: node.filter((box) => box.getattr("running") === 1).length };
     },
     control_script(cmd) {
-      const target = pickTarget();
-      if (!target)
-        return { ok: false, error: NO_TARGET };
-      const { node, compiled } = boxesOf(target, cmd.scripts);
-      if (cmd.action === "compile") {
-        for (const box of compiled)
-          box.message("compile");
-        return { ok: true, boxes: compiled.length };
-      }
+      const found = needTarget();
+      if (!found.ok)
+        return found;
+      const { node } = boxesOf(found.target.p, cmd.scripts);
       for (const box of node)
         box.message("script", cmd.action, ...cmd.action === "start" ? atomsOf(box.getattr("args")) : []);
       return { ok: true, boxes: node.length };
+    },
+    compile_script(cmd) {
+      const found = needTarget();
+      if (!found.ok)
+        return found;
+      const { compiled } = boxesOf(found.target.p, cmd.scripts);
+      for (const { box, file } of compiled) {
+        box.message("compile", cmd.path);
+        if (scriptFile(box) !== file)
+          box.setattr("filename", file);
+      }
+      return { ok: true, boxes: compiled.length };
     }
   };
 
@@ -1096,7 +1048,7 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   }
 
   // src/bridge/bridge.ts
-  var VERSION = "v39";
+  var VERSION = "v40";
   globalThis.autowatch = 1;
   globalThis.inlets = 1;
   globalThis.outlets = 0;

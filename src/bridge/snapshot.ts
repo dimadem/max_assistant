@@ -6,20 +6,16 @@
 import type { Connection, PatchContext } from "../shared/patch.ts";
 import { sameObj, xywh } from "./box.ts";
 import { hostBox } from "./host.ts";
-import { idFor, pruneIds, registered } from "./ids.ts";
+import { identify } from "./ids.ts";
 import { isSubpatcher, listObjects, where } from "./location.ts";
 
 // `boxtext` reads back EMPTY for message boxes (Max 9.2), so the bridge
-// remembers what it wrote.
-const knownText = new Map<string, string>(); // varname → content of message boxes we created
+// remembers what it wrote. By box: when Max read the patch from its file again
+// the boxes are others, and their texts may be, too.
+const written = new Map<Maxobj, string>();
 
-export function rememberText(varname: string, text: string): void {
-	knownText.set(varname, text);
-}
-
-/** For a patch that is read from its file again: the texts there may be others. */
-export function forgetTexts(): void {
-	knownText.clear();
+export function rememberText(obj: Maxobj, text: string): void {
+	written.set(obj, text);
 }
 
 function isSelected(obj: Maxobj): boolean {
@@ -38,21 +34,14 @@ function boxText(obj: Maxobj): string {
 	}
 }
 
-// The objects of a level with their ids; the registry then holds this level.
-function identify(level: Patcher): { obj: Maxobj; id: string }[] {
-	const objs = listObjects(level);
-	pruneIds(objs);
-	return objs.map((obj) => ({ obj, id: idFor(obj) }));
-}
-
 // level: a patcher currentLevel() returned.
 export function snapshot(level: Patcher): PatchContext {
-	const listed = identify(level);
+	const listed = identify(listObjects(level));
 	const idOf = (o: Maxobj) => listed.find(({ obj }) => sameObj(obj, o))?.id ?? null;
 	const boxes = listed.map(({ obj, id }) => ({
 		id,
 		maxclass: obj.maxclass,
-		text: boxText(obj) || (knownText.get(obj.varname) ?? ""),
+		text: boxText(obj) || (written.get(obj) ?? ""),
 		rect: xywh(obj.rect),
 		inlets: null, // port counts aren't readable from [v8] (Max 9.2)
 		outlets: null,
@@ -71,13 +60,16 @@ export function snapshot(level: Patcher): PatchContext {
 
 export function resolveById(level: Patcher, id: string): Maxobj | null {
 	if (!id) return null;
-	let obj = level.getnamed(id);
-	if (!obj?.maxclass) {
-		identify(level); // make sure the registry is current
-		obj = registered(id);
-	}
+	const named = level.getnamed(id);
+	const obj = named?.maxclass ? named : identify(listObjects(level)).find((listed) => listed.id === id)?.obj;
 	if (!obj?.maxclass) return null;
 	return sameObj(obj, hostBox()) ? null : obj; // never touch the assistant
+}
+
+/** An `obj-<n>` id is good until the level changes or Max reads the patch from its file again. */
+export function notFound(id: string): string {
+	const hint = /^obj-\d+$/.test(id) ? " (the ids may be new: read the patch again)" : "";
+	return `object not found: ${id}${hint}`;
 }
 
 export function nameInUse(level: Patcher, name: string): boolean {

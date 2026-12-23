@@ -20270,13 +20270,13 @@ Workflow
 5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
 6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
 
-Patches: edits go to the patch window the user focused last; list_patches shows the open ones, select_patch locks edits to one, open_patch opens a .maxpat file and locks edits to it.
+Patches: edits go to the patch window the user focused last; list_patches shows the open ones, select_patch and open_patch (a .maxpat file) lock edits to one. If it is closed, edits are refused.
 Subpatchers: a box with \`subpatcher: true\` ('p name') is entered with open_subpatcher and left with close_subpatcher; in between every tool works on that level. Create one with the text 'p name'; 'inlet' / 'outlet' objects inside it become its ports.
 
-Files: a patch on disk, its abstractions and its scripts you can also edit with your own file tools.
-1. get_project_files — where they are. 2. Edit the file. 3. A script → restart_script; a .maxpat → reload_patch. 4. get_console.
-- Unsaved edits in Max come first: with \`unsaved: true\` do not edit that .maxpat on disk; save_patch before you edit the file, never after (Max's unsaved edits overwrite the file).
-- reload_patch, restart_script and open_patch act on what is running, maybe a live installation: tell the user before you call them.
+Files: edit the patch, its abstractions and scripts on disk with your own file tools.
+1. get_project_files — where they are. 2. Write a script → restart_script. Write a .maxpat → Max reads it itself: wait 2 s, read the patch anew (new ids). 3. get_console.
+- Before writing a .maxpat check \`unsaved\`: Max replaces its unsaved changes with your file. If true, save_patch or ask the user.
+- Writing a .maxpat, reload_patch (restarts the whole patch), restart_script and open_patch touch what is running: tell the user first.
 
 Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
 Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the literal content ('1 10, 0 500'); comments box:'comment'. Hand-typed message boxes read back with empty text.
@@ -21283,7 +21283,8 @@ function locateScripts(files, volumes) {
 // src/server/tools/files.ts
 var WINDOW_CHANGE = { forMs: 1e4, everyMs: 250 };
 var FILE_WRITE = { forMs: 3000, everyMs: 100 };
-var PROCESS_CHANGE = { forMs: 1e4, everyMs: 250 };
+var AFTER_SAVE_MS = 1500;
+var PROCESS = { change: { forMs: 5000, everyMs: 100 }, hold: { forMs: 1500, everyMs: 700 } };
 var TARGET_CHANGED = "The user went to another patch meanwhile, and nothing was restarted. Lock the patch you mean with select_patch, then try again.";
 var onDisk = (path) => posixPath(path, VOLUMES);
 async function waitFor(wait, ask, isIt) {
@@ -21336,13 +21337,14 @@ async function openAndChoose(infoPath, path, wait) {
     return choose(infoPath, open);
   return {
     ok: false,
-    error: `Max was asked to open ${file}, but no window of it showed up in ${wait.forMs / 1000} s. It may still be loading (list_patches), or have failed (get_console), or Max may be showing a dialog: ask the user to look at Max and click the patch if it is there.`
+    error: `Max was asked to open ${file}, but its window was not seen in ${wait.forMs / 1000} s. Often it is open, in front of the bridge's window, where it can't be seen while Max is in the background: ask the user to click Max, then check list_patches. Else see get_console. Edits are locked to this patch: until it is seen, commands are refused.`
   };
 }
 function findOpen(patches, file) {
   return patches.flatMap(({ path }) => path === null ? [] : [path]).find((path) => sameFile(onDisk(path), file)) ?? null;
 }
-async function openPatch(infoPath, path, wait) {
+async function openPatch(infoPath, file, wait) {
+  const path = onDisk(file);
   if (!isAbsolute2(path) || extname2(path) !== ".maxpat")
     return fail(`Not the absolute path of a .maxpat file: ${path}`, null);
   if (!isFile(path))
@@ -21356,7 +21358,7 @@ async function openPatch(infoPath, path, wait) {
     return fail(chosen.error, null);
   return json({ patch: { title: chosen.title, path: chosen.path }, already_open: open !== null });
 }
-async function savePatch(infoPath, wait) {
+async function savePatch(infoPath, wait, afterSaveMs) {
   const files = await callBridge(infoPath, "get_files", {});
   if (!files.ok)
     return fail(files.error, null);
@@ -21370,8 +21372,10 @@ async function savePatch(infoPath, wait) {
   if (!saved.asked)
     return json({ path, saved: false });
   const written = await waitFor(wait, async () => modifiedAt(path), (at) => at !== null && at !== before);
-  if (written !== null)
+  if (written !== null) {
+    await sleep3(afterSaveMs);
     return json({ path, saved: true });
+  }
   return fail(`Max was asked to save ${path}, but the file did not change in ${wait.forMs / 1000} s: take the edits as unsaved. Max may be showing a dialog, or the file may be write-protected: see get_console and ask the user to look at Max.`, null);
 }
 async function reloadPatch(infoPath, wait) {
@@ -21390,8 +21394,32 @@ async function reloadPatch(infoPath, wait) {
     return fail(`Max was asked to close ${path}, but it was still open after ${wait.forMs / 1000} s, so it was not opened again. Max may be showing a dialog: ask the user to look. Then check list_patches; open_patch opens the file, or chooses it when it is open.`, null);
   const chosen = await openAndChoose(infoPath, closed.path, wait);
   if (!chosen.ok)
-    return fail(`The patch was closed and is not open again: ${path}. Open it with open_patch. ${chosen.error}`, null);
+    return fail(`The patch was closed, and was not seen open again: ${path}. ${chosen.error}`, null);
   return json({ patch: { title: chosen.title, path: chosen.path } });
+}
+var SEE_STDERR = "What node printed about it is not in the Max console: run `node --check` on the file with your own tools, or ask the user to connect the right outlet of the box to a [print], then restart it again and read get_console.";
+async function restartProcesses(infoPath, path, scripts, wait) {
+  const stopped = await callBridge(infoPath, "control_script", { scripts, action: "stop" });
+  if (!stopped.ok)
+    return stopped;
+  const { boxes } = stopped;
+  if (boxes === 0)
+    return { ok: false, error: TARGET_CHANGED };
+  const problem = async (limit, running, late) => {
+    const state = await waitFor(limit, () => callBridge(infoPath, "get_running", { scripts }), (state) => !state.ok || state.boxes === boxes && state.running === running);
+    if (state === null)
+      return late;
+    return state.ok ? null : state.error;
+  };
+  const seconds = `${wait.change.forMs / 1000} s`;
+  const alive = await problem(wait.change, 0, `Max did not report it stopped in ${seconds}.`);
+  if (alive)
+    return { ok: false, error: `${path} was told to stop, and was not started again. ${alive}` };
+  const started = await callBridge(infoPath, "control_script", { scripts, action: "start" });
+  if (!started.ok)
+    return { ok: false, error: `${path} was stopped, and was not started again. ${started.error}` };
+  const dead = await problem(wait.change, boxes, `Max did not report it running in ${seconds}. ${SEE_STDERR}`) ?? await problem(wait.hold, boxes, `It ended right after the start. ${SEE_STDERR}`);
+  return dead ? { ok: false, error: `${path} was stopped and started, but does not run. ${dead}` } : { ok: true, boxes };
 }
 async function restartScript(infoPath, path, wait) {
   if (!isAbsolute2(path) || !isFile(path))
@@ -21406,7 +21434,7 @@ async function restartScript(infoPath, path, wait) {
   let boxes = 0;
   let running = null;
   if (used.some(({ object: object2 }) => object2 !== "node.script")) {
-    const compiled = await callBridge(infoPath, "control_script", { scripts, action: "compile" });
+    const compiled = await callBridge(infoPath, "compile_script", { scripts, path });
     if (!compiled.ok)
       return fail(compiled.error, null);
     if (compiled.boxes === 0)
@@ -21414,55 +21442,45 @@ async function restartScript(infoPath, path, wait) {
     boxes += compiled.boxes;
   }
   if (used.some(({ object: object2 }) => object2 === "node.script")) {
-    const stopped = await callBridge(infoPath, "control_script", { scripts, action: "stop" });
-    if (!stopped.ok)
-      return fail(stopped.error, null);
-    if (stopped.boxes === 0)
-      return fail(TARGET_CHANGED, null);
-    const processes = (wanted) => waitFor(wait, () => callBridge(infoPath, "get_running", { scripts }), (state) => state.ok && state.boxes === stopped.boxes && wanted(state));
-    if (await processes((state) => state.running === 0) === null)
-      return fail(`${path} was told to stop, but Max did not report it stopped in ${wait.forMs / 1000} s, so it was not started again. See get_project_files for \`running\`, and get_console.`, null);
-    const started = await callBridge(infoPath, "control_script", { scripts, action: "start" });
-    if (!started.ok)
-      return fail(`${path} was stopped and not started again: ${started.error}`, null);
-    boxes += started.boxes;
-    running = await processes((state) => state.running === state.boxes) !== null;
-    if (!running)
-      return fail(`${path} was stopped and told to start, but was not running after ${wait.forMs / 1000} s: it failed or ended by itself. Read get_console.`, { path, boxes, running });
+    const restarted = await restartProcesses(infoPath, path, scripts, wait);
+    if (!restarted.ok)
+      return fail(restarted.error, null);
+    boxes += restarted.boxes;
+    running = true;
   }
   return json({ path, boxes, running });
 }
 function registerFileTools(server) {
   server.registerTool("get_project_files", {
     title: "Project files",
-    description: "Where the patch being edited is on disk, to edit its code with your own file tools: `patch`, `project` (the .maxproj it belongs to), `abstractions` (patcher files loaded inside it, at any depth) and `scripts` (js, v8, jsui, v8ui, node.script: `file` as the box names it, `path` on disk, null when not found; `patcher` is the file the box is in; `running` for node.script). `unsaved: true`: Max has edits that are not in the file. Files that ship with Max are left out.",
+    description: "Where the patch being edited is on disk, to edit its code with your own file tools: `patch`, `project` (the .maxproj it belongs to), `abstractions` (patcher files loaded inside it, at any depth) and `scripts` (js, v8, jsui, v8ui, node.script: `file` as the box names it, `path` on disk, null when not found; `patcher` is the file the box is in; `running` for node.script: what Max reports, which can be wrong for a box that started two processes). `unsaved: true`: Max has changes that are not in the file — edits, or only its mark on a patcher whose node.script or v8 file changed on disk. Check it before you write a .maxpat: about a second later Max reads the file by itself, in place of its unsaved changes. Files that ship with Max are left out.",
     inputSchema: object({}),
     annotations: READ
   }, async () => getProjectFiles(BRIDGE_INFO));
   server.registerTool("open_patch", {
     title: "Open patch",
-    description: "Open a .maxpat file in Max and lock edits to it, as select_patch does; a patch that is open already is only chosen. Opening starts the patch — loadbang, node.script with autostart, sound if audio is on: tell the user first.",
+    description: "Open a .maxpat file in Max and lock edits to it, as select_patch does; a patch that is open already is only chosen. Opening starts the patch — loadbang, node.script with autostart, sound if audio is on: tell the user first. Until its window is seen, edits are refused rather than go to another patch.",
     inputSchema: object({ path: string2().describe("Absolute path of the .maxpat file") }),
     annotations: WRITE
   }, async ({ path }) => openPatch(BRIDGE_INFO, path, WINDOW_CHANGE));
   server.registerTool("save_patch", {
     title: "Save patch",
-    description: "Save the patch being edited to its file, overwriting it with what Max has. Without unsaved edits in Max the file is not touched (`saved: false`). With them, do not call it when the file was changed on disk after Max opened it: those changes would be lost. Saves the patch itself, not the abstractions inside it. A patch that was never saved the user has to save once.",
+    description: "Save the patch being edited to its file, overwriting it with what Max has. Without unsaved edits in Max the file is not touched (`saved: false`). Do not call it right after you wrote the file: wait 2 s, until Max has read it. Saves the patch itself, not the abstractions inside it. A patch that was never saved the user has to save once.",
     inputSchema: object({}),
     annotations: DESTROY
-  }, async () => savePatch(BRIDGE_INFO, FILE_WRITE));
+  }, async () => savePatch(BRIDGE_INFO, FILE_WRITE, AFTER_SAVE_MS));
   server.registerTool("reload_patch", {
     title: "Reload patch",
-    description: "Close the patch being edited and open it again from its file, so that Max takes changes you made on disk to it or its abstractions. This restarts everything in the patch, sound and node.script processes too: tell the user first. Refused when Max has unsaved edits of the patch or of a file inside it. You are at the top level afterwards, and ids are new: read the patch again.",
+    description: "Close the patch being edited and open it again from its file, to start all of it anew, loadbang included. Not needed to take a .maxpat you wrote: Max reads it by itself in about a second. Interrupts sound and node.script processes: tell the user first. Refused when `unsaved` is true for the patch or a file inside it (see get_project_files): the user decides what to do with that. You are at the top level afterwards, and ids are new: read the patch again.",
     inputSchema: object({}),
     annotations: DESTROY
   }, async () => reloadPatch(BRIDGE_INFO, WINDOW_CHANGE));
   server.registerTool("restart_script", {
     title: "Restart script",
-    description: "Make every box of the patch that runs this script file take it from disk again. node.script: the process is stopped and started with the arguments in the box's `args` attribute (not those of a `script start …` message in the patch), and its state is lost. js, v8, jsui, v8ui: recompiled. Returns `boxes`, how many, and `running` (null without node.script). Errors in the script itself are in get_console, except those of v8.",
+    description: "Make every box of the patch that runs this script file take it from disk again. node.script: the process is stopped and started with the arguments in the box's `args` attribute (not those of a `script start …` message in the patch), and its state is lost. js, v8, jsui, v8ui: read from disk and compiled. Returns `boxes`, how many, and `running` (null without node.script): true when the process still runs a moment after the start. Errors of js and jsui are in get_console; those of v8 and what node prints are not.",
     inputSchema: object({ path: string2().describe("Absolute path, from get_project_files → scripts") }),
     annotations: DESTROY
-  }, async ({ path }) => restartScript(BRIDGE_INFO, path, PROCESS_CHANGE));
+  }, async ({ path }) => restartScript(BRIDGE_INFO, path, PROCESS));
 }
 
 // src/server/tools/navigation.ts
@@ -21480,13 +21498,13 @@ async function patches(type, params) {
 function registerNavigationTools(server) {
   server.registerTool("list_patches", {
     title: "Open patches",
-    description: "Patcher windows open in Max that can be edited: `title`, `path` (its file, null when never saved), and `target: true` for the one edits go to. While Max is in the background a newly opened patch can be missing: it shows up once Max has been in front.",
+    description: "Patcher windows open in Max that can be edited: `title`, `path` (its file, null when never saved), and `target: true` for the one edits go to (on none: the chosen patch is closed, and edits are refused). A patch opened while Max is in the background can be missing: it shows up once Max has been in front.",
     inputSchema: object({}),
     annotations: READ
   }, async () => patches("list_patches", {}));
   server.registerTool("select_patch", {
     title: "Choose patch",
-    description: "Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
+    description: "Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Edits never move to another patch by themselves: when the chosen one is closed, they are refused. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
     inputSchema: object({ title: string2().nullable().describe("Exact title from list_patches, or null") }),
     annotations: WRITE
   }, async ({ title }) => patches("select_patch", { title, path: null }));

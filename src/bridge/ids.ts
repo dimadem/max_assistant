@@ -1,40 +1,16 @@
 /**
  * Stable ids. Objects without a varname get `obj-<n>` ids that live as long
- * as the object and are never reused, so deleting one object can't re-point
- * another id.
+ * as the object and are never reused — not on another level, in another patch
+ * or after Max read the patch from its file again either: an id the caller got
+ * before finds nothing then, instead of another object.
  */
 
-import { sameObj } from "./box.ts";
-import { safeValid } from "./entry.ts";
+let given = new Map<Maxobj, string>(); // the ids of the level read last
+let count = 0;
 
-let registry: { obj: Maxobj; id: string }[] = []; // objects of the current level
-let nextObjId = 1;
-
-export function clearIds(): void {
-	registry = [];
-	nextObjId = 1;
-}
-
-export function idFor(obj: Maxobj): string {
-	if (obj.varname) return obj.varname;
-	for (const r of registry) {
-		if (sameObj(r.obj, obj)) {
-			r.obj = obj;
-			return r.id;
-		}
-	}
-	const id = `obj-${nextObjId++}`;
-	registry.push({ obj, id });
-	return id;
-}
-
-/** Keeps the ids of `objs`, the objects of the current level, and drops the rest. */
-export function pruneIds(objs: Maxobj[]): void {
-	// drop freed objects BEFORE touching them (avoids "bad object" spam)
-	registry = registry.filter((r) => safeValid(r.obj) && objs.some((o) => sameObj(o, r.obj)));
-}
-
-/** The object that was given the id `obj-<n>`. */
-export function registered(id: string): Maxobj | null {
-	return registry.find((r) => r.id === id)?.obj ?? null;
+/** The objects of a level with their ids. */
+export function identify(objs: Maxobj[]): { obj: Maxobj; id: string }[] {
+	const listed = objs.map((obj) => ({ obj, id: obj.varname || (given.get(obj) ?? `obj-${++count}`) }));
+	given = new Map(listed.filter(({ obj }) => !obj.varname).map(({ obj, id }) => [obj, id]));
+	return listed;
 }

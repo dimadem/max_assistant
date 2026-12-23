@@ -9,7 +9,7 @@
  *   recently focused OTHER patcher window (target.ts).
  */
 
-import { alive, type Entry, remember, samePatcher } from "./entry.ts";
+import { isOpen, samePatcher } from "./entry.ts";
 import { shared } from "./shared.ts";
 
 // Arguments are matched by name: the abstraction passes them on as `#1 #2`, and
@@ -48,23 +48,21 @@ export function hostBox(): Maxobj | null {
 
 // Every bridge registers the patch that hosts it in the shared Global, so that
 // no bridge takes the host of another (the Extras patcher, a patch with an
-// embedded bridge) for the user's patch. The sentinel of such an entry is the
-// [v8] box: valid for as long as that bridge runs.
-let ownHost: Entry | null = null;
+// embedded bridge) for the user's patch.
+let ownHost: Patcher | null = null;
 
-export function bridgeHosts(): Entry[] {
-	let hosts = shared.hosts ?? [];
+export function bridgeHosts(): Patcher[] {
+	const hosts = (shared.hosts ?? []).filter(isOpen); // without a bridge that went without notifydeleted
 	if (!ownHost) {
-		ownHost = { ...remember(ownTop()), sentinel: globalThis.box };
-		hosts = [...hosts, ownHost];
+		ownHost = ownTop();
+		hosts.push(ownHost);
 	}
-	hosts = hosts.filter(alive); // a bridge that went without notifydeleted
 	shared.hosts = hosts;
 	return hosts;
 }
 
-export function isHost(p: Patcher, hosts: Entry[]): boolean {
-	return hosts.some((host) => samePatcher(p, host.p));
+export function isHost(p: Patcher, hosts: Patcher[]): boolean {
+	return hosts.some((host) => samePatcher(p, host));
 }
 
 export function leaveHosts(): void {

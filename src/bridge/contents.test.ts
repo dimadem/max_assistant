@@ -3,7 +3,7 @@ import { atomsOf, contentsOf, firstArgument } from "./contents.ts";
 
 interface Level {
 	filepath: string;
-	wind: { dirty: boolean | 0 | 1 };
+	wind: { dirty: 0 | 1 };
 	boxes: Box[];
 }
 interface Box {
@@ -94,9 +94,7 @@ describe("contentsOf", () => {
 		expect(contents(main).unsaved).toBe(true);
 	});
 
-	test("unsaved unless the window clearly says otherwise", () => {
-		const saying = (dirty: boolean | 0 | 1) => contents({ ...level("HD:/a.maxpat", 0, []), wind: { dirty } }).unsaved;
-		expect([saying(0), saying(false), saying(1), saying(true)]).toEqual([false, false, true, true]);
+	test("unsaved when Max does not say", () => {
 		const silent = level("HD:/a.maxpat", 0, []);
 		Object.defineProperty(silent, "wind", {
 			get: () => {

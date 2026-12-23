@@ -44,8 +44,6 @@ interface MaxobjConnection {
 }
 
 interface Maxobj {
-	/** 0 once the Max object behind it is freed */
-	readonly valid: 0 | 1;
 	readonly maxclass: string;
 	/** "" when the box has no name */
 	varname: string;
@@ -57,8 +55,9 @@ interface Maxobj {
 	readonly patcher: Patcher;
 	readonly patchcords: { readonly inputs: MaxobjConnection[]; readonly outputs: MaxobjConnection[] };
 	message(message: string, ...args: (string | number)[]): void;
-	/** The reference gives number, number[] and string; what an attribute without a value reads as is not documented. */
+	/** A number, a string, a list of them, or `null` when the attribute has no value. */
 	getattr(name: string): unknown;
+	setattr(name: string, value: string): void;
 	/** `null` for a box that holds no patcher. Of a poly~, the reference has an instance number as argument: without it, one instance. */
 	subpatcher(): Patcher | null;
 }
@@ -66,8 +65,8 @@ interface Maxobj {
 interface Wind {
 	title: string;
 	readonly visible: 0 | 1;
-	/** "Whether the window's contents have been modified": a boolean in the reference, not read in a live Max yet */
-	readonly dirty: boolean | 0 | 1;
+	/** Whether the patcher has changes that are not in its file; right also for one that has no window open */
+	readonly dirty: 0 | 1;
 	/** [left, top, right, bottom], screen coordinates */
 	location: [number, number, number, number];
 	readonly assoc: Patcher;
@@ -79,8 +78,8 @@ declare class Patcher {
 	/** A new patcher, not on screen yet. */
 	constructor();
 	readonly name: string;
-	/** "" for a patcher that is not a file */
-	readonly filepath: string;
+	/** "" for a patcher that is not a file. Of a closed patcher: `undefined`, and 14 lines of "bad object" errors in the Max console for each reading. */
+	readonly filepath: string | undefined;
 	readonly wind: Wind;
 	/** The box that holds this patcher; `null` for a top-level one */
 	readonly box: Maxobj | null;

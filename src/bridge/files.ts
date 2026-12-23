@@ -4,22 +4,19 @@
  * answered, so the caller looks for the result: a window in list_patches, a
  * file that changed.
  *
- * Seen in Max 9.2: Patcher.filepath, `; max openfile`, and [thispatcher]'s
- * `write`, which saves a patch that has a file without asking. From the
- * documentation only: Wind.dirty and `wclose`.
+ * Seen in Max 9.2.2: `; max openfile`; [thispatcher]'s `write`, which saves a
+ * patch that has a file without asking and clears Wind.dirty, that of its
+ * [p name] levels too; `wclose`, after which the window is out of the list in
+ * the same turn. Max marks a patcher as modified also when the script of a
+ * node.script, or of a v8 with autowatch, in it changed on disk.
  */
 
 import type { ScriptBox } from "../shared/bridge-contract.ts";
 import { contentsOf, NODE } from "./contents.ts";
-import { remember } from "./entry.ts";
 import type { Handlers } from "./handler.ts";
 import { isStandalone } from "./host.ts";
-import { leaveTo, listObjects } from "./location.ts";
-import { forgetTexts } from "./snapshot.ts";
-import { closeTarget, pickTarget } from "./target.ts";
-
-export const NO_TARGET =
-	"No patch is chosen: click its window in Max, choose an open one with select_patch, or open a file with open_patch.";
+import { listObjects, toTopLevel } from "./location.ts";
+import { closeTarget, lockTo, needTarget } from "./target.ts";
 
 const nameOf = (path: string) => path.split("/").pop() ?? path;
 
@@ -34,10 +31,10 @@ function findFile(name: string): string | null {
 
 export const fileCommands: Handlers<"get_files" | "open_patch" | "save_patch" | "close_patch"> = {
 	get_files() {
-		const target = pickTarget();
-		if (!target) return { ok: false, error: NO_TARGET };
-		const { title, path } = remember(target);
-		const { unsaved, patchers, scripts } = contentsOf(target, listObjects);
+		const found = needTarget();
+		if (!found.ok) return found;
+		const { title, path, p } = found.target;
+		const { unsaved, patchers, scripts } = contentsOf(p, listObjects);
 		return {
 			ok: true,
 			patch: { title, path: path || null, unsaved },
@@ -62,48 +59,48 @@ export const fileCommands: Handlers<"get_files" | "open_patch" | "save_patch" | 
 				ok: false,
 				error: "The bridge lives in the patch it edits: it can't work on another one. Open it in Max by hand.",
 			};
+		lockTo(cmd.path);
 		// Max files the patch under this name (for `closefile`, not used here): a new one each time.
 		messnamed("max", "openfile", `max_assistant_${Date.now()}`, cmd.path);
 		return { ok: true };
 	},
 
 	save_patch() {
-		const target = pickTarget();
-		if (!target) return { ok: false, error: NO_TARGET };
-		const path = target.filepath;
+		const found = needTarget();
+		if (!found.ok) return found;
+		const { path, p } = found.target;
 		if (!path)
 			return {
 				ok: false,
 				error: "This patch was never saved: Max would ask where to put it. Ask the user to save it once (File > Save).",
 			};
 		// Of the patch itself: `write` does not save the files inside it.
-		const { unsaved } = contentsOf(target, listObjects);
-		if (unsaved) target.message("write");
+		const { unsaved } = contentsOf(p, listObjects);
+		if (unsaved) p.message("write");
 		return { ok: true, path, asked: unsaved };
 	},
 
 	close_patch() {
-		const target = pickTarget();
-		if (!target) return { ok: false, error: NO_TARGET };
+		const found = needTarget();
+		if (!found.ok) return found;
 		if (!isStandalone())
 			return {
 				ok: false,
 				error:
 					"The bridge lives in this patch and would close with it. Ask the user to close and open the patch by hand.",
 			};
-		const path = target.filepath;
+		const { path, p } = found.target;
 		if (!path) return { ok: false, error: "This patch was never saved: there is no file to open it from again." };
 		// Looked up in the turn that closes: the user may have edited since any earlier look.
-		const { unsaved, patchers } = contentsOf(target, listObjects);
+		const { unsaved, patchers } = contentsOf(p, listObjects);
 		const modified = [{ path, unsaved }, ...patchers].filter((file) => file.unsaved).map((file) => nameOf(file.path));
 		if (modified.length)
 			return {
 				ok: false,
-				error: `Edits in Max that are not saved would be lost: ${modified.join(", ")} (paths: get_project_files, \`unsaved: true\`). save_patch saves the patch itself, overwriting its file; a file inside it the user saves or closes in Max. Ask the user which version to keep.`,
+				error: `Max has unsaved changes that closing would lose: ${modified.join(", ")} (paths: get_project_files, \`unsaved: true\`). They may be edits, or only Max's mark on a patcher whose node.script or v8 file changed on disk: Max does not tell which. Ask the user. save_patch saves the patch itself; a file inside it the user saves in Max.`,
 			};
-		leaveTo(null);
-		forgetTexts();
-		closeTarget(target); // nothing may read the patch after this
+		toTopLevel();
+		closeTarget(found.target); // nothing may read the patch after this
 		return { ok: true, path };
 	},
 };

@@ -11,7 +11,7 @@ import { extname, isAbsolute } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { BridgeCommands, BridgeFailure } from "../../shared/bridge-contract.ts";
+import type { BridgeCommands, BridgeFailure, ScriptRef } from "../../shared/bridge-contract.ts";
 import { BRIDGE_INFO, callBridge } from "../bridge-client.ts";
 import {
 	isFile,
@@ -32,7 +32,15 @@ interface Wait {
 }
 const WINDOW_CHANGE: Wait = { forMs: 10_000, everyMs: 250 };
 const FILE_WRITE: Wait = { forMs: 3_000, everyMs: 100 };
-const PROCESS_CHANGE: Wait = { forMs: 10_000, everyMs: 250 };
+/** Max misses a change made to a file right after it saved it (seen at 0 s, not at 1 s), and its next save would undo it. */
+const AFTER_SAVE_MS = 1_500;
+/** A node.script process: a change shows within 50 ms, and a script that fails at once is gone 20 ms after that. */
+interface ProcessWait {
+	change: Wait;
+	/** One more look, to see that it still runs */
+	hold: Wait;
+}
+const PROCESS: ProcessWait = { change: { forMs: 5_000, everyMs: 100 }, hold: { forMs: 1_500, everyMs: 700 } };
 
 const TARGET_CHANGED =
 	"The user went to another patch meanwhile, and nothing was restarted. Lock the patch you mean with select_patch, then try again.";
@@ -110,7 +118,7 @@ async function openAndChoose(infoPath: string, path: string, wait: Wait): Promis
 	if (open !== null) return choose(infoPath, open);
 	return {
 		ok: false,
-		error: `Max was asked to open ${file}, but no window of it showed up in ${wait.forMs / 1000} s. It may still be loading (list_patches), or have failed (get_console), or Max may be showing a dialog: ask the user to look at Max and click the patch if it is there.`,
+		error: `Max was asked to open ${file}, but its window was not seen in ${wait.forMs / 1000} s. Often it is open, in front of the bridge's window, where it can't be seen while Max is in the background: ask the user to click Max, then check list_patches. Else see get_console. Edits are locked to this patch: until it is seen, commands are refused.`,
 	};
 }
 
@@ -120,7 +128,8 @@ function findOpen(patches: BridgeCommands["list_patches"]["result"]["patches"], 
 	);
 }
 
-export async function openPatch(infoPath: string, path: string, wait: Wait): Promise<CallToolResult> {
+export async function openPatch(infoPath: string, file: string, wait: Wait): Promise<CallToolResult> {
+	const path = onDisk(file); // the bridge names a patch as Max does
 	if (!isAbsolute(path) || extname(path) !== ".maxpat")
 		return fail(`Not the absolute path of a .maxpat file: ${path}`, null);
 	if (!isFile(path)) return fail(`There is no file ${path}`, null);
@@ -133,7 +142,7 @@ export async function openPatch(infoPath: string, path: string, wait: Wait): Pro
 	return json({ patch: { title: chosen.title, path: chosen.path }, already_open: open !== null });
 }
 
-export async function savePatch(infoPath: string, wait: Wait): Promise<CallToolResult> {
+export async function savePatch(infoPath: string, wait: Wait, afterSaveMs: number): Promise<CallToolResult> {
 	const files = await callBridge(infoPath, "get_files", {});
 	if (!files.ok) return fail(files.error, null);
 	const before = files.patch.path === null ? null : modifiedAt(onDisk(files.patch.path));
@@ -151,7 +160,10 @@ export async function savePatch(infoPath: string, wait: Wait): Promise<CallToolR
 		async () => modifiedAt(path),
 		(at) => at !== null && at !== before,
 	);
-	if (written !== null) return json({ path, saved: true });
+	if (written !== null) {
+		await sleep(afterSaveMs);
+		return json({ path, saved: true });
+	}
 	return fail(
 		`Max was asked to save ${path}, but the file did not change in ${wait.forMs / 1000} s: take the edits as unsaved. Max may be showing a dialog, or the file may be write-protected: see get_console and ask the user to look at Max.`,
 		null,
@@ -178,12 +190,48 @@ export async function reloadPatch(infoPath: string, wait: Wait): Promise<CallToo
 			null,
 		);
 	const chosen = await openAndChoose(infoPath, closed.path, wait);
-	if (!chosen.ok)
-		return fail(`The patch was closed and is not open again: ${path}. Open it with open_patch. ${chosen.error}`, null);
+	if (!chosen.ok) return fail(`The patch was closed, and was not seen open again: ${path}. ${chosen.error}`, null);
 	return json({ patch: { title: chosen.title, path: chosen.path } });
 }
 
-export async function restartScript(infoPath: string, path: string, wait: Wait): Promise<CallToolResult> {
+const SEE_STDERR =
+	"What node printed about it is not in the Max console: run `node --check` on the file with your own tools, or ask the user to connect the right outlet of the box to a [print], then restart it again and read get_console.";
+
+// The node.script boxes of `scripts`, which all run `path`. The bridge sends `stop` whatever `running` says.
+async function restartProcesses(
+	infoPath: string,
+	path: string,
+	scripts: ScriptRef[],
+	wait: ProcessWait,
+): Promise<{ ok: true; boxes: number } | BridgeFailure> {
+	const stopped = await callBridge(infoPath, "control_script", { scripts, action: "stop" });
+	if (!stopped.ok) return stopped;
+	const { boxes } = stopped;
+	if (boxes === 0) return { ok: false, error: TARGET_CHANGED };
+	// `null` once that many processes run; otherwise why not.
+	const problem = async (limit: Wait, running: number, late: string): Promise<string | null> => {
+		const state = await waitFor(
+			limit,
+			() => callBridge(infoPath, "get_running", { scripts }),
+			(state) => !state.ok || (state.boxes === boxes && state.running === running),
+		);
+		if (state === null) return late;
+		return state.ok ? null : state.error;
+	};
+	const seconds = `${wait.change.forMs / 1000} s`;
+	const alive = await problem(wait.change, 0, `Max did not report it stopped in ${seconds}.`);
+	if (alive) return { ok: false, error: `${path} was told to stop, and was not started again. ${alive}` };
+	const started = await callBridge(infoPath, "control_script", { scripts, action: "start" });
+	if (!started.ok) return { ok: false, error: `${path} was stopped, and was not started again. ${started.error}` };
+	const dead =
+		(await problem(wait.change, boxes, `Max did not report it running in ${seconds}. ${SEE_STDERR}`)) ??
+		(await problem(wait.hold, boxes, `It ended right after the start. ${SEE_STDERR}`));
+	return dead
+		? { ok: false, error: `${path} was stopped and started, but does not run. ${dead}` }
+		: { ok: true, boxes };
+}
+
+export async function restartScript(infoPath: string, path: string, wait: ProcessWait): Promise<CallToolResult> {
 	if (!isAbsolute(path) || !isFile(path)) return fail(`Not the absolute path of an existing file: ${path}`, null);
 	const files = await callBridge(infoPath, "get_files", {});
 	if (!files.ok) return fail(files.error, null);
@@ -199,35 +247,16 @@ export async function restartScript(infoPath: string, path: string, wait: Wait):
 	let boxes = 0;
 	let running: boolean | null = null;
 	if (used.some(({ object }) => object !== "node.script")) {
-		const compiled = await callBridge(infoPath, "control_script", { scripts, action: "compile" });
+		const compiled = await callBridge(infoPath, "compile_script", { scripts, path });
 		if (!compiled.ok) return fail(compiled.error, null);
 		if (compiled.boxes === 0) return fail(TARGET_CHANGED, null);
 		boxes += compiled.boxes;
 	}
 	if (used.some(({ object }) => object === "node.script")) {
-		const stopped = await callBridge(infoPath, "control_script", { scripts, action: "stop" });
-		if (!stopped.ok) return fail(stopped.error, null);
-		if (stopped.boxes === 0) return fail(TARGET_CHANGED, null);
-		const processes = (wanted: (state: BridgeCommands["get_running"]["result"]) => boolean) =>
-			waitFor(
-				wait,
-				() => callBridge(infoPath, "get_running", { scripts }),
-				(state) => state.ok && state.boxes === stopped.boxes && wanted(state),
-			);
-		if ((await processes((state) => state.running === 0)) === null)
-			return fail(
-				`${path} was told to stop, but Max did not report it stopped in ${wait.forMs / 1000} s, so it was not started again. See get_project_files for \`running\`, and get_console.`,
-				null,
-			);
-		const started = await callBridge(infoPath, "control_script", { scripts, action: "start" });
-		if (!started.ok) return fail(`${path} was stopped and not started again: ${started.error}`, null);
-		boxes += started.boxes;
-		running = (await processes((state) => state.running === state.boxes)) !== null;
-		if (!running)
-			return fail(
-				`${path} was stopped and told to start, but was not running after ${wait.forMs / 1000} s: it failed or ended by itself. Read get_console.`,
-				{ path, boxes, running },
-			);
+		const restarted = await restartProcesses(infoPath, path, scripts, wait);
+		if (!restarted.ok) return fail(restarted.error, null);
+		boxes += restarted.boxes;
+		running = true;
 	}
 	return json({ path, boxes, running });
 }
@@ -238,7 +267,7 @@ export function registerFileTools(server: McpServer): void {
 		{
 			title: "Project files",
 			description:
-				"Where the patch being edited is on disk, to edit its code with your own file tools: `patch`, `project` (the .maxproj it belongs to), `abstractions` (patcher files loaded inside it, at any depth) and `scripts` (js, v8, jsui, v8ui, node.script: `file` as the box names it, `path` on disk, null when not found; `patcher` is the file the box is in; `running` for node.script). `unsaved: true`: Max has edits that are not in the file. Files that ship with Max are left out.",
+				"Where the patch being edited is on disk, to edit its code with your own file tools: `patch`, `project` (the .maxproj it belongs to), `abstractions` (patcher files loaded inside it, at any depth) and `scripts` (js, v8, jsui, v8ui, node.script: `file` as the box names it, `path` on disk, null when not found; `patcher` is the file the box is in; `running` for node.script: what Max reports, which can be wrong for a box that started two processes). `unsaved: true`: Max has changes that are not in the file — edits, or only its mark on a patcher whose node.script or v8 file changed on disk. Check it before you write a .maxpat: about a second later Max reads the file by itself, in place of its unsaved changes. Files that ship with Max are left out.",
 			inputSchema: z.object({}),
 			annotations: READ,
 		},
@@ -250,7 +279,7 @@ export function registerFileTools(server: McpServer): void {
 		{
 			title: "Open patch",
 			description:
-				"Open a .maxpat file in Max and lock edits to it, as select_patch does; a patch that is open already is only chosen. Opening starts the patch — loadbang, node.script with autostart, sound if audio is on: tell the user first.",
+				"Open a .maxpat file in Max and lock edits to it, as select_patch does; a patch that is open already is only chosen. Opening starts the patch — loadbang, node.script with autostart, sound if audio is on: tell the user first. Until its window is seen, edits are refused rather than go to another patch.",
 			inputSchema: z.object({ path: z.string().describe("Absolute path of the .maxpat file") }),
 			annotations: WRITE,
 		},
@@ -262,11 +291,11 @@ export function registerFileTools(server: McpServer): void {
 		{
 			title: "Save patch",
 			description:
-				"Save the patch being edited to its file, overwriting it with what Max has. Without unsaved edits in Max the file is not touched (`saved: false`). With them, do not call it when the file was changed on disk after Max opened it: those changes would be lost. Saves the patch itself, not the abstractions inside it. A patch that was never saved the user has to save once.",
+				"Save the patch being edited to its file, overwriting it with what Max has. Without unsaved edits in Max the file is not touched (`saved: false`). Do not call it right after you wrote the file: wait 2 s, until Max has read it. Saves the patch itself, not the abstractions inside it. A patch that was never saved the user has to save once.",
 			inputSchema: z.object({}),
 			annotations: DESTROY,
 		},
-		async () => savePatch(BRIDGE_INFO, FILE_WRITE),
+		async () => savePatch(BRIDGE_INFO, FILE_WRITE, AFTER_SAVE_MS),
 	);
 
 	server.registerTool(
@@ -274,7 +303,7 @@ export function registerFileTools(server: McpServer): void {
 		{
 			title: "Reload patch",
 			description:
-				"Close the patch being edited and open it again from its file, so that Max takes changes you made on disk to it or its abstractions. This restarts everything in the patch, sound and node.script processes too: tell the user first. Refused when Max has unsaved edits of the patch or of a file inside it. You are at the top level afterwards, and ids are new: read the patch again.",
+				"Close the patch being edited and open it again from its file, to start all of it anew, loadbang included. Not needed to take a .maxpat you wrote: Max reads it by itself in about a second. Interrupts sound and node.script processes: tell the user first. Refused when `unsaved` is true for the patch or a file inside it (see get_project_files): the user decides what to do with that. You are at the top level afterwards, and ids are new: read the patch again.",
 			inputSchema: z.object({}),
 			annotations: DESTROY,
 		},
@@ -286,10 +315,10 @@ export function registerFileTools(server: McpServer): void {
 		{
 			title: "Restart script",
 			description:
-				"Make every box of the patch that runs this script file take it from disk again. node.script: the process is stopped and started with the arguments in the box's `args` attribute (not those of a `script start …` message in the patch), and its state is lost. js, v8, jsui, v8ui: recompiled. Returns `boxes`, how many, and `running` (null without node.script). Errors in the script itself are in get_console, except those of v8.",
+				"Make every box of the patch that runs this script file take it from disk again. node.script: the process is stopped and started with the arguments in the box's `args` attribute (not those of a `script start …` message in the patch), and its state is lost. js, v8, jsui, v8ui: read from disk and compiled. Returns `boxes`, how many, and `running` (null without node.script): true when the process still runs a moment after the start. Errors of js and jsui are in get_console; those of v8 and what node prints are not.",
 			inputSchema: z.object({ path: z.string().describe("Absolute path, from get_project_files → scripts") }),
 			annotations: DESTROY,
 		},
-		async ({ path }) => restartScript(BRIDGE_INFO, path, PROCESS_CHANGE),
+		async ({ path }) => restartScript(BRIDGE_INFO, path, PROCESS),
 	);
 }
