@@ -2,10 +2,35 @@
  * MCP resources: the live patch, and the reference page of any Max object.
  */
 
-import { type McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
+import {
+	type McpServer,
+	type ReadResourceResult,
+	ResourceNotFoundError,
+	ResourceTemplate,
+} from "@modelcontextprotocol/server";
 import { BRIDGE_INFO, callBridge } from "./bridge-client.ts";
-import { getIndex, reference } from "./max-docs.ts";
+import { findPage, type MaxDocs, maxDocs, summaryOf } from "./max-docs.ts";
 import { describePatch, FULL } from "./patch-view.ts";
+
+const contents = (uri: URL, data: object): ReadResourceResult => ({
+	contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(data) }],
+});
+
+/** `max://object/{name}`; the name of `%~` is `%25~` in the URI. */
+export function objectResource(docs: MaxDocs, uri: URL, name: string): ReadResourceResult {
+	const page = findPage(docs, decoded(name));
+	const summary = page && summaryOf(page);
+	if (summary === null) throw new ResourceNotFoundError(uri.href, `No reference page: ${uri.href}`);
+	return contents(uri, summary);
+}
+
+function decoded(name: string): string {
+	try {
+		return decodeURIComponent(name);
+	} catch {
+		return name; // a % that encodes nothing: the name as it is
+	}
+}
 
 export function registerResources(server: McpServer): void {
 	server.registerResource(
@@ -18,8 +43,8 @@ export function registerResources(server: McpServer): void {
 		},
 		async (uri) => {
 			const live = await callBridge(BRIDGE_INFO, "get_context", {});
-			const text = JSON.stringify(live.ok ? describePatch(live.context, FULL) : { error: live.error });
-			return { contents: [{ uri: uri.href, mimeType: "application/json", text }] };
+			if (!live.ok) throw new Error(live.error);
+			return contents(uri, describePatch(live.context, FULL));
 		},
 	);
 
@@ -29,8 +54,8 @@ export function registerResources(server: McpServer): void {
 			list: undefined,
 			complete: {
 				name: (value) =>
-					getIndex()
-						.map((e) => e.name)
+					maxDocs()
+						.index.map((e) => e.name)
 						.filter((n) => n.startsWith(value))
 						.slice(0, 50),
 			},
@@ -40,17 +65,6 @@ export function registerResources(server: McpServer): void {
 			description: "Compact reference page of a Max object",
 			mimeType: "application/json",
 		},
-		async (uri, { name }) => {
-			const summary = reference(String(name));
-			return {
-				contents: [
-					{
-						uri: uri.href,
-						mimeType: "application/json",
-						text: JSON.stringify(summary ?? { error: `no reference page for ${name}` }),
-					},
-				],
-			};
-		},
+		async (uri, { name }) => objectResource(maxDocs(), uri, String(name)),
 	);
 }

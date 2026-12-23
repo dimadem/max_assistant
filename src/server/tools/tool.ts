@@ -19,6 +19,9 @@ export const DESTROY = {
 	openWorldHint: false,
 } as const;
 
+/** Unlike a deletion, a restart does its harm again each time: it cuts off sound and processes. */
+export const RESTART = { ...DESTROY, idempotentHint: false } as const;
+
 export const json = (data: unknown): CallToolResult => ({
 	content: [{ type: "text", text: JSON.stringify(data) }],
 });

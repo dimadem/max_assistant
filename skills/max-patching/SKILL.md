@@ -38,6 +38,15 @@ Then call the tool again. The documentation tools (object search, reference,
 help patches, User Guide) read Max's own files and keep working without the
 bridge.
 
+## If the bridge does not answer
+
+"The Max bridge did not answer within 10 s" and "The connection to the Max
+bridge broke" mean that the command was sent, and may have run. Ask the user to
+look at Max: it may be busy or showing a dialog. Then read the patch before you
+repeat an edit, or it may be there twice.
+
+## If there are no tools
+
 If no `max-msp` tools exist at all, the server did not start: have the user run
 `/mcp` to see its status, and check that `node --version` is 22.13 or later.
 Without Node on `PATH` the server can run under the one inside Max: the README

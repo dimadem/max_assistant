@@ -38,7 +38,7 @@ export function registerNavigationTools(server: McpServer): void {
 			title: "Open patches",
 			description:
 				"Patcher windows open in Max that can be edited: `title`, `path` (its file, null when never saved), and `target: true` for the one edits go to (on none: the chosen patch is closed, and edits are refused). A patch opened while Max is in the background can be missing: it shows up once Max has been in front.",
-			inputSchema: z.object({}),
+			inputSchema: z.strictObject({}),
 			annotations: READ,
 		},
 		async () => patches("list_patches", {}),
@@ -50,7 +50,7 @@ export function registerNavigationTools(server: McpServer): void {
 			title: "Choose patch",
 			description:
 				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Edits never move to another patch by themselves: when the chosen one is closed, they are refused. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
-			inputSchema: z.object({ title: z.string().nullable().describe("Exact title from list_patches, or null") }),
+			inputSchema: z.strictObject({ title: z.string().nullable().describe("Exact title from list_patches, or null") }),
 			annotations: WRITE,
 		},
 		async ({ title }) => patches("select_patch", { title, path: null }),
@@ -62,7 +62,7 @@ export function registerNavigationTools(server: McpServer): void {
 			title: "Enter subpatcher",
 			description:
 				"Go into a subpatcher box (`subpatcher: true`) of the current level. Every tool then reads and edits that level until close_subpatcher. Returns the level, as get_patch_context does.",
-			inputSchema: z.object({ id: z.string().describe("Id of the subpatcher box") }),
+			inputSchema: z.strictObject({ id: z.string().describe("Id of the subpatcher box") }),
 			annotations: WRITE,
 		},
 		async (p) => navigate("open_subpatcher", p),
@@ -73,7 +73,7 @@ export function registerNavigationTools(server: McpServer): void {
 		{
 			title: "Leave subpatcher",
 			description: "Go up one level. Returns that level, as get_patch_context does.",
-			inputSchema: z.object({}),
+			inputSchema: z.strictObject({}),
 			annotations: WRITE,
 		},
 		async () => navigate("close_subpatcher", {}),

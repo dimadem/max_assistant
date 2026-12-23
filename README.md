@@ -111,8 +111,9 @@ another object.
   read and edit that level. A subpatcher is created like any object
   (`p name`); `inlet` / `outlet` objects inside become its ports.
 - **Object search** — `search_objects` finds objects by what they do
-  (index over all `*.maxref.xml`).
-- **Reference + help lookup** — `get_object_docs`, `get_object_help`.
+  (index over the `*.maxref.xml` of Max and of the installed packages).
+- **Reference + help lookup** — `get_object_docs`, `get_object_help`, by any
+  name Max knows an object by. See [Object names](#object-names).
 - **User Guide search** — `search_guide` / `read_guide` over the guide that
   ships with Max (concepts and idioms, not just single objects).
 - **Message & comment boxes** — content with commas (`1 10, 0 500`) is set
@@ -311,7 +312,8 @@ of the libraries inlined in the server, collected from `node_modules`. The MCP
 SDK has libraries inlined itself (ajv and others) without their texts: that is
 why `ajv`, `ajv-formats` and `content-type` are devDependencies. The build stops
 when a text is missing, or when the versions in `package-info.json`,
-`manifest.json` and `.claude-plugin/plugin.json` differ.
+`manifest.json` and `.claude-plugin/plugin.json` differ. The version the server
+tells its clients is that of `package-info.json` at the time of `build:mcp`.
 
 ### CI and releases
 
@@ -364,18 +366,20 @@ src/                    by where the code runs
     instructions.ts     the server `instructions`: rules for using the tools
     resources.ts        max://patch/current, max://object/{name}
     prompts.ts          build_patch, explain_patch, debug_patch
-    bridge-client.ts    calls the bridge (.bridge.json), if it is of the same version
+    bridge-client.ts    calls the bridge (.bridge.json), if it is of the same version; time limit, errors
     bridge-token.ts     the token: makes .bridge-token, or reads it
     fake-bridge.ts      test-only: the bridge endpoint with canned answers, for the tests
+    server-process.ts   test-only: the server as a process, a client of either protocol revision
     patch-view.ts       the patch as the model sees it; warnings: feedback loops, jbogus objects
     max-paths.ts        where Max is on macOS and Windows, Max paths ↔ system paths
     project-files.ts    the .maxproj around a patch, the file a script box runs
     project-scripts.ts  MAX_ALLOW_SCRIPTS: which node.script and v8 boxes may be created
-    max-docs.ts         Max's doc paths: refpages, help patches, User Guide db
-    object-index.ts     search index over *.maxref.xml
+    max-docs.ts         Max's documentation on disk; name of an object → its page, its help patch
+    object-index.ts     reads *.maxref.xml: search index, compact page
+    help-patch.ts       the tabs of a *.maxhelp
     guide.ts            User Guide search/read (node:sqlite, FTS4)
     tools/              the tools, one module per group
-      tool.ts           annotation hints, results (`json`, `fail`)
+      tool.ts           annotation hints (`READ`, `WRITE`…), results (`json`, `fail`)
       reading.ts        get_patch_context, get_object_connections
       navigation.ts     list_patches, select_patch, open / close_subpatcher
       files.ts          get_project_files, open / save / reload_patch, restart_script
@@ -443,8 +447,15 @@ artifacts tracked in git, so they run without a build step. Edit `src/` and run
 (`@modelcontextprotocol/server`); `serveStdio` serves both 2025-11-25 clients
 (Claude Desktop / Code today) and stateless 2026-07-28 clients. Usage rules are
 sent as server `instructions`. Errors are tool results with `isError: true`
-and a hint for the model. `MAX_BRIDGE_INFO` names the bridge file to read
+and a hint for the model; a search that finds nothing is not one. An argument a
+tool does not have is refused. `MAX_BRIDGE_INFO` names the bridge file to read
 (set by the extension and the plugin, and by tests).
+
+A command to the bridge fails in one of three ways, and the error says which:
+nobody listens at the port (the bridge is not running, nothing happened); no
+answer within 10 s; the connection broke before the answer. After the last two
+the command may have run, so the agent is told to read the patch before it
+repeats it.
 
 ### Tools
 
@@ -457,16 +468,16 @@ and a hint for the model. `MAX_BRIDGE_INFO` names the bridge file to read
 | `get_project_files` | read-only | `patch {title, path, unsaved}`, `project` (the `.maxproj` or `null`), `abstractions [{path, unsaved}]`, `scripts [{object, file, path, patcher, running}]`: files on disk, see [Files](#files) |
 | `open_patch(path)` | write | open a `.maxpat` in Max and lock edits to it (`already_open`: only chosen). Starts the patch |
 | `save_patch` | destructive | overwrite the patch's file with what Max has. Answers `{path, saved}`: `true` once the file has changed, `false` when Max had no unsaved edits and the file was left alone |
-| `reload_patch` | destructive | close the patch and open it from its file, to start all of it anew; refused while anything in it is `unsaved` |
-| `restart_script(path)` | destructive | node.script: stop and start its process; js, v8, jsui, v8ui: read the file and compile. Answers `{path, boxes, running}` |
+| `reload_patch` | destructive, not idempotent | close the patch and open it from its file, to start all of it anew; refused while anything in it is `unsaved` |
+| `restart_script(path)` | destructive, not idempotent | node.script: stop and start its process; js, v8, jsui, v8ui: read the file and compile. Answers `{path, boxes, running}` |
 | `get_object_connections(id)` | read-only | inputs/outputs of one object |
-| `get_console(after?, errors_only?)` | read-only | Max console lines `{seq, kind: error \| message, source, text}` + `next`, the cursor to pass as `after`. Nothing a `[v8]` prints |
+| `get_console(after?, errors_only?, limit?)` | read-only | the last `limit` (50) Max console lines `{seq, kind: error \| message, source, text}`, `skipped` (how many older ones were left out) and `next`, the cursor to pass as `after`. Nothing a `[v8]` prints |
 | `measure_audio(seconds?)` | read-only | meter channels 1 and 2 of the audio output for `seconds` (0.2–5, default 1): `dsp`, `seconds`, per channel `{channel, peak, rms, peak_dbfs, rms_dbfs}`, `findings` |
 | `set_audio(on)` | write | turn Max's audio on or off; answers `dsp`, the state read back. On = sound on the user's speakers |
-| `search_objects(query)` | read-only | find objects by function (name, digest, category, tags) |
+| `search_objects(query, limit?)` | read-only | find objects by function: `{results: [{name, category, digest, tags, seealso}]}`; without a match `results` is empty and a `hint` says what to try |
 | `get_object_docs(name, item?)` | read-only | compact reference (inlets, outlets, args, messages, attributes as one-liners, ~10× smaller than the XML); `item` → full text of one message/attribute (e.g. `filtergraph~` `mode` list) |
-| `get_object_help(name)` | read-only | help patch as objects + connections |
-| `search_guide(query)` / `read_guide(path, focus?)` | read-only | Max User Guide (FTS4) |
+| `get_object_help(name, tab?)` | read-only | one tab of the help patch as objects + connections, its name in `tab`, all of them in `tabs`; without `tab` the first one with patchcords |
+| `search_guide(query, limit?)` / `read_guide(path, focus?)` | read-only | Max User Guide (FTS4); the search answers `{results: [{path, title, description, snippet}]}`, like `search_objects` |
 | `create_patch_fragment(objects, connections)` | write | many boxes + cords, auto-layout; `box`: object / message / comment. Items that fail don't stop the rest: `failed: { objects: [{name, error}], connections: [{from, outlet, to, inlet, error}] }` |
 | `create_object(text, x, y, box?)` | write | one box |
 | `connect_objects(from, outlet, to, inlet)` | write | add a patchcord (same shape as `connections`) |
@@ -480,6 +491,24 @@ the cord. When a cord is refused and both objects exist, the error of
 `connect_objects` / `create_patch_fragment` carries `ports`: `outlets` of the
 source class and `inlets` of the destination class (`id`, `type`, `digest`
 from the reference page) and a `note` that these are the documented defaults.
+
+### Object names
+
+The reference pages and help patches are files, and many are not called what the
+object is: `*~` is in `times~`. So the server looks a name up in the pages
+themselves, then as a file name, then in the mappings Max reads at launch
+(`max objectfile t trigger;` in the `init` folders of Max and its packages):
+`t` gives the page of `trigger`, `list.len` that of `zl.len`. The answer has the
+name of the page. What these files do not say, the server does not know.
+
+- Pages are read from `docs`, help patches from `help`, mappings from `init`: of
+  Max, of the packages inside Max, and of those in the user's and the shared
+  `Max 9` folder. All of it is read once, at the first use (0.1 s): restart the
+  server after installing a package.
+- The operators of gen and RNBO patchers are left out: they are no objects of a
+  Max patch, and many are named like one.
+- The examples of a help patch are in its tabs; its top level has little more
+  than a header. A help patch without tabs is shown as it is, `tab: null`.
 
 ### Files
 
@@ -550,7 +579,7 @@ modified, scripts inside a poly~, and Windows.
 ### Console
 
 `get_console` reads the log the bridge keeps of the abstraction's `[console]`
-(the last 500 lines; a new `[console]` first gets what the Max console
+(the last 500 lines, of which it shows the newest 50 unless told otherwise; a new `[console]` first gets what the Max console
 already holds). A line reaches the script as one message,
 `console_line <type> <object name> <text>`.
 
@@ -682,8 +711,11 @@ Not covered in either case:
 
 ### Resources and prompts
 
-- `max://patch/current` — live patch snapshot (attach it in Claude Desktop).
-- `max://object/{name}` — compact reference page; `name` autocompletes.
+- `max://patch/current` — live patch snapshot (attach it in Claude Desktop); an
+  error when the bridge does not answer.
+- `max://object/{name}` — compact reference page; `name` autocompletes, and is
+  percent-encoded like any part of a URI (`%~` is `%25~`). An unknown object is
+  the protocol's "resource not found" error.
 - Prompts: `build_patch(description)`, `explain_patch`, `debug_patch`.
 
 ## Conventions

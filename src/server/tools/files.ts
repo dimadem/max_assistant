@@ -23,7 +23,7 @@ import {
 	sameFile,
 	VOLUMES,
 } from "../project-files.ts";
-import { DESTROY, fail, json, READ, WRITE } from "./tool.ts";
+import { DESTROY, fail, json, READ, RESTART, WRITE } from "./tool.ts";
 
 /** How long to look for a result in Max, and how often. */
 interface Wait {
@@ -268,7 +268,7 @@ export function registerFileTools(server: McpServer): void {
 			title: "Project files",
 			description:
 				"Where the patch being edited is on disk, to edit its code with your own file tools: `patch`, `project` (the .maxproj it belongs to), `abstractions` (patcher files loaded inside it, at any depth) and `scripts` (js, v8, jsui, v8ui, node.script: `file` as the box names it, `path` on disk, null when not found; `patcher` is the file the box is in; `running` for node.script: what Max reports, which can be wrong for a box that started two processes). `unsaved: true`: Max has changes that are not in the file — edits, or only its mark on a patcher whose node.script or v8 file changed on disk. Check it before you write a .maxpat: about a second later Max reads the file by itself, in place of its unsaved changes. Files that ship with Max are left out.",
-			inputSchema: z.object({}),
+			inputSchema: z.strictObject({}),
 			annotations: READ,
 		},
 		async () => getProjectFiles(BRIDGE_INFO),
@@ -280,7 +280,7 @@ export function registerFileTools(server: McpServer): void {
 			title: "Open patch",
 			description:
 				"Open a .maxpat file in Max and lock edits to it, as select_patch does; a patch that is open already is only chosen. Opening starts the patch — loadbang, node.script with autostart, sound if audio is on: tell the user first. Until its window is seen, edits are refused rather than go to another patch.",
-			inputSchema: z.object({ path: z.string().describe("Absolute path of the .maxpat file") }),
+			inputSchema: z.strictObject({ path: z.string().describe("Absolute path of the .maxpat file") }),
 			annotations: WRITE,
 		},
 		async ({ path }) => openPatch(BRIDGE_INFO, path, WINDOW_CHANGE),
@@ -292,7 +292,7 @@ export function registerFileTools(server: McpServer): void {
 			title: "Save patch",
 			description:
 				"Save the patch being edited to its file, overwriting it with what Max has. Without unsaved edits in Max the file is not touched (`saved: false`). Do not call it right after you wrote the file: wait 2 s, until Max has read it. Saves the patch itself, not the abstractions inside it. A patch that was never saved the user has to save once.",
-			inputSchema: z.object({}),
+			inputSchema: z.strictObject({}),
 			annotations: DESTROY,
 		},
 		async () => savePatch(BRIDGE_INFO, FILE_WRITE, AFTER_SAVE_MS),
@@ -304,8 +304,8 @@ export function registerFileTools(server: McpServer): void {
 			title: "Reload patch",
 			description:
 				"Close the patch being edited and open it again from its file, to start all of it anew, loadbang included. Not needed to take a .maxpat you wrote: Max reads it by itself in about a second. Interrupts sound and node.script processes: tell the user first. Refused when `unsaved` is true for the patch or a file inside it (see get_project_files): the user decides what to do with that. You are at the top level afterwards, and ids are new: read the patch again.",
-			inputSchema: z.object({}),
-			annotations: DESTROY,
+			inputSchema: z.strictObject({}),
+			annotations: RESTART,
 		},
 		async () => reloadPatch(BRIDGE_INFO, WINDOW_CHANGE),
 	);
@@ -316,8 +316,8 @@ export function registerFileTools(server: McpServer): void {
 			title: "Restart script",
 			description:
 				"Make every box of the patch that runs this script file take it from disk again. node.script: the process is stopped and started with the arguments in the box's `args` attribute (not those of a `script start …` message in the patch), and its state is lost. js, v8, jsui, v8ui: read from disk and compiled. Returns `boxes`, how many, and `running` (null without node.script): true when the process still runs a moment after the start. Errors of js and jsui are in get_console; those of v8 and what node prints are not.",
-			inputSchema: z.object({ path: z.string().describe("Absolute path, from get_project_files → scripts") }),
-			annotations: DESTROY,
+			inputSchema: z.strictObject({ path: z.string().describe("Absolute path, from get_project_files → scripts") }),
+			annotations: RESTART,
 		},
 		async ({ path }) => restartScript(BRIDGE_INFO, path, PROCESS),
 	);

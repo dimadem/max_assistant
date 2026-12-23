@@ -66,7 +66,7 @@ interface RawBox {
 	numinlets: number;
 	numoutlets: number;
 	/** The patcher a box holds: `box` for a Max subpatcher, `dsp.gen` / `jit.gen` for gen. Boxes that load a file have none. */
-	patcher?: { classnamespace: string };
+	patcher?: RawPatcher & { classnamespace: string; showontab?: 0 | 1 };
 }
 
 interface RawPatchline {
@@ -74,11 +74,13 @@ interface RawPatchline {
 	destination: [string, number];
 }
 
+interface RawPatcher {
+	boxes: { box: RawBox }[];
+	lines: { patchline: RawPatchline }[];
+}
+
 export interface RawMaxpat {
-	patcher: {
-		boxes: { box: RawBox }[];
-		lines: { patchline: RawPatchline }[];
-	};
+	patcher: RawPatcher;
 }
 
 /** Convert a parsed .maxpat JSON into PatchContext (varname wins as id). */

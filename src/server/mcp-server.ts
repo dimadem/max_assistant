@@ -10,6 +10,7 @@
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import packageInfo from "../../package-info.json" with { type: "json" };
 import { INSTRUCTIONS } from "./instructions.ts";
 import { registerPrompts } from "./prompts.ts";
 import { registerResources } from "./resources.ts";
@@ -22,7 +23,10 @@ import { registerNavigationTools } from "./tools/navigation.ts";
 import { registerReadingTools } from "./tools/reading.ts";
 
 function createServer(): McpServer {
-	const server = new McpServer({ name: "max-msp", title: "Max/MSP", version: "3.0.0" }, { instructions: INSTRUCTIONS });
+	const server = new McpServer(
+		{ name: "max-msp", title: "Max Assistant", version: packageInfo.version },
+		{ instructions: INSTRUCTIONS },
+	);
 	// Registration order is the order clients list the tools in.
 	registerReadingTools(server);
 	registerConsoleTools(server);

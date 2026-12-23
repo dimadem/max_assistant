@@ -1,62 +1,102 @@
 /**
- * Where Max keeps its documentation, and lookups into it: reference pages
- * (*.maxref.xml), help patches (*.maxhelp), the User Guide database.
+ * Max's documentation on disk — reference pages (*.maxref.xml), help patches
+ * (*.maxhelp), the User Guide database — and lookups into it by the name of an
+ * object, whichever of its names that is.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { maxFolders } from "./max-paths.ts";
-import { buildIndex, type ObjectEntry, type RefSummary, summarizeRefpage } from "./object-index.ts";
+import { basename, join } from "node:path";
+import { maxFolders, namesIn } from "./max-paths.ts";
+import { buildIndex, type IndexEntry, pageTitle, REFPAGE, type RefSummary, summarizeRefpage } from "./object-index.ts";
+
+const HELP_PATCH = ".maxhelp";
 
 const { resources, user, shared } = maxFolders(process.platform, homedir());
 export const MAX_REFPAGES = join(resources, "docs", "refpages");
 export const USERGUIDE_DB = join(resources, "docs", "userguide", "userguide_search.sqlite");
-const MAX_APP_HELP = join(resources, "help");
-const MAX_USER_ROOTS = [join(user, "Library"), join(user, "Packages"), join(shared, "Packages")];
-const REF_DIRS = ["max-ref", "msp-ref", "jit-ref", "m4l-ref"];
+const PACKAGE_FOLDERS = [
+	join(resources, "packages"),
+	join(user, "Library"),
+	join(user, "Packages"),
+	join(shared, "Packages"),
+];
 
-export function findHelpPatch(maxclass: string): string | null {
-	const filename = `${maxclass}.maxhelp`;
-
-	if (existsSync(MAX_APP_HELP)) {
-		try {
-			const flat = join(MAX_APP_HELP, filename);
-			if (existsSync(flat)) return flat;
-			for (const entry of readdirSync(MAX_APP_HELP, { withFileTypes: true })) {
-				if (!entry.isDirectory()) continue;
-				const p = join(MAX_APP_HELP, entry.name, filename);
-				if (existsSync(p)) return p;
-			}
-		} catch {}
-	}
-
-	for (const root of MAX_USER_ROOTS) {
-		if (!existsSync(root)) continue;
-		try {
-			for (const entry of readdirSync(root, { withFileTypes: true })) {
-				if (!entry.isDirectory()) continue;
-				const p = join(root, entry.name, "help", filename);
-				if (existsSync(p)) return p;
-			}
-		} catch {}
-	}
-
-	return null;
+export interface MaxDocs {
+	index: IndexEntry[];
+	/** Reference pages by the name of the object, and by that of the file */
+	pages: Map<string, IndexEntry>;
+	/** Paths of the help patches by the name of the file */
+	helpPatches: Map<string, string>;
+	/** What else to look an object up by, best first */
+	aliases: Map<string, string[]>;
 }
 
-export function findRefpage(name: string): string | null {
-	for (const dir of REF_DIRS) {
-		const p = join(MAX_REFPAGES, dir, `${name}.maxref.xml`);
-		if (existsSync(p)) return readFileSync(p, "utf-8");
+/** The files with this ending in a folder, at any depth. */
+function filesIn(folder: string, ending: string): string[] {
+	try {
+		const files = readdirSync(folder, { recursive: true, encoding: "utf-8" });
+		return files
+			.filter((file) => file.endsWith(ending))
+			.sort()
+			.map((file) => join(folder, file));
+	} catch {
+		return []; // no such folder
 	}
-	return null;
+}
+
+// The first of two entries with one key stays: Max's own files come before those of packages.
+const firstByKey = <T>(entries: (readonly [string, T])[]): Map<string, T> => new Map(entries.toReversed());
+
+// `max objectfile <name> <external> <class>…;` — a box with this name loads the external, as this class where one is given.
+function aliasesIn(initFile: string): (readonly [string, string[]])[] {
+	return [...readFileSync(initFile, "utf-8").matchAll(/^\s*max objectfile\s+([^;]+);/gm)].map(([, words = ""]) => {
+		const [name = "", external = "", ...classes] = words.trim().split(/\s+/);
+		return [name, [...classes, external]] as const;
+	});
+}
+
+/** Reads what is in the folder of Max's own files (C74), and in the packages: the folders inside `packageFolders`. */
+export function readMaxDocs(resources: string, packageFolders: string[]): MaxDocs {
+	const roots = [resources, ...packageFolders.flatMap((folder) => namesIn(folder).map((name) => join(folder, name)))];
+	const files = (folder: string, ending: string) => roots.flatMap((root) => filesIn(join(root, folder), ending));
+	const index = buildIndex(files("docs", REFPAGE));
+	return {
+		index,
+		pages: firstByKey([
+			...index.map((entry) => [entry.name, entry] as const),
+			...index.map((entry) => [pageTitle(entry.file), entry] as const),
+		]),
+		helpPatches: firstByKey(files("help", HELP_PATCH).map((file) => [basename(file, HELP_PATCH), file] as const)),
+		aliases: firstByKey(files("init", ".txt").flatMap(aliasesIn)),
+	};
+}
+
+let installed: MaxDocs | null = null;
+/** The documentation of the installed Max, read at the first use. */
+export const maxDocs = (): MaxDocs => (installed ??= readMaxDocs(resources, PACKAGE_FOLDERS));
+
+const namesOf = (docs: MaxDocs, name: string): string[] => [name, ...(docs.aliases.get(name) ?? [])];
+
+export function findPage(docs: MaxDocs, name: string): IndexEntry | null {
+	return namesOf(docs, name).flatMap((known) => docs.pages.get(known) ?? [])[0] ?? null;
+}
+
+/** The path of the help patch; that of `*~` is called times~, as its reference page is. */
+export function findHelpPatch(docs: MaxDocs, name: string): string | null {
+	const titles = namesOf(docs, name).flatMap((known) => {
+		const page = docs.pages.get(known);
+		return page ? [known, pageTitle(page.file)] : [known];
+	});
+	return titles.flatMap((title) => docs.helpPatches.get(title) ?? [])[0] ?? null;
+}
+
+export function summaryOf(page: IndexEntry): RefSummary | null {
+	const summary = summarizeRefpage(readFileSync(page.file, "utf-8"));
+	return summary && { ...summary, name: page.name };
 }
 
 export function reference(name: string): RefSummary | null {
-	const xml = findRefpage(name);
-	return xml ? summarizeRefpage(xml) : null;
+	const page = findPage(maxDocs(), name);
+	return page && summaryOf(page);
 }
-
-let objectIndex: ObjectEntry[] | null = null;
-export const getIndex = () => (objectIndex ??= buildIndex(MAX_REFPAGES));

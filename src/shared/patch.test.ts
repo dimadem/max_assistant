@@ -1,14 +1,31 @@
 import { expect, test } from "bun:test";
 import { convertMaxpat, type RawMaxpat } from "./patch.ts";
 
+const empty = { boxes: [], lines: [] };
 const base = { patching_rect: [10, 20, 60, 22] as [number, number, number, number], numinlets: 1, numoutlets: 1 };
 
 // The four ways a box holds or loads a patcher, as Max writes them (taken from its help patches).
 const raw: RawMaxpat = {
 	patcher: {
 		boxes: [
-			{ box: { ...base, id: "obj-1", maxclass: "newobj", text: "p voice", patcher: { classnamespace: "box" } } },
-			{ box: { ...base, id: "obj-2", maxclass: "newobj", text: "gen~", patcher: { classnamespace: "dsp.gen" } } },
+			{
+				box: {
+					...base,
+					id: "obj-1",
+					maxclass: "newobj",
+					text: "p voice",
+					patcher: { ...empty, classnamespace: "box" },
+				},
+			},
+			{
+				box: {
+					...base,
+					id: "obj-2",
+					maxclass: "newobj",
+					text: "gen~",
+					patcher: { ...empty, classnamespace: "dsp.gen" },
+				},
+			},
 			{ box: { ...base, id: "obj-3", maxclass: "newobj", text: "my.abstraction 1", varname: "abs" } },
 			{ box: { ...base, id: "obj-4", maxclass: "bpatcher" } },
 		],

@@ -24,7 +24,7 @@ export function registerReadingTools(server: McpServer): void {
 			title: "Read patch",
 			description:
 				"The live patch being edited: `patch` (window title), `path` (the subpatchers entered, empty at the top level), objects (id, maxclass, text, rect [x,y,w,h], `subpatcher: true` when open_subpatcher can enter it), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live — see get_object_docs. Call first.",
-			inputSchema: z.object({}),
+			inputSchema: z.strictObject({}),
 			annotations: READ,
 		},
 		async () => withContext((ctx, note) => json({ ...describePatch(ctx, FULL), ...(note ? { note } : {}) })),
@@ -35,7 +35,7 @@ export function registerReadingTools(server: McpServer): void {
 		{
 			title: "Object connections",
 			description: "Inputs and outputs of one object by id.",
-			inputSchema: z.object({ id: z.string().describe("Object id from get_patch_context") }),
+			inputSchema: z.strictObject({ id: z.string().describe("Object id from get_patch_context") }),
 			annotations: READ,
 		},
 		async ({ id }) =>

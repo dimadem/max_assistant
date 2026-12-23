@@ -66,7 +66,7 @@ export function registerAudioTools(server: McpServer): void {
 			title: "Measure audio output",
 			description:
 				"Meter what Max sends to channels 1 and 2 of the audio output for `seconds`: per channel `peak` and `rms` (linear, 1.0 = full scale) with `peak_dbfs` / `rms_dbfs` (null = silence), `dsp` (false: audio is off, nothing measured) and `findings` (audio off, silent, clipping, one channel silent). Level only: it says nothing about pitch or timbre. Never turns audio on — see set_audio.",
-			inputSchema: z.object({ seconds: z.number().min(0.2).max(5).default(1).describe("How long to measure") }),
+			inputSchema: z.strictObject({ seconds: z.number().min(0.2).max(5).default(1).describe("How long to measure") }),
 			annotations: READ,
 		},
 		async (p) => {
@@ -89,7 +89,7 @@ export function registerAudioTools(server: McpServer): void {
 			title: "Audio on/off",
 			description:
 				"Turn Max's audio (DSP) on or off; returns `dsp`, the state Max is in afterwards. Turning it on makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), check with measure_audio, and turn it off again unless the user wants it on.",
-			inputSchema: z.object({ on: z.boolean() }),
+			inputSchema: z.strictObject({ on: z.boolean() }),
 			annotations: WRITE,
 		},
 		async ({ on }) => {

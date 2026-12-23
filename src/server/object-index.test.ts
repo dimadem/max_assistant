@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildIndex, parseRefpage, refpageItem, searchIndex, summarizeRefpage } from "./object-index.ts";
@@ -63,14 +63,45 @@ describe("searchIndex", () => {
 });
 
 describe("buildIndex", () => {
-	test("walks *-ref subfolders", () => {
-		const root = mkdtempSync(join(tmpdir(), "refs-"));
-		mkdirSync(join(root, "msp-ref"));
-		writeFileSync(join(root, "msp-ref", "cycle~.maxref.xml"), page("cycle~", "MSP Synthesis", "Osc"));
-		writeFileSync(join(root, "msp-ref", "notes.txt"), "ignore");
-		expect(buildIndex(root).map((e) => e.name)).toEqual(["cycle~"]);
-		expect(buildIndex(join(root, "missing"))).toEqual([]);
+	const dir = mkdtempSync(join(tmpdir(), "refs-"));
+	const file = (title: string, xml: string) => {
+		const path = join(dir, `${title}.maxref.xml`);
+		writeFileSync(path, xml);
+		return path;
+	};
+	const names = (files: string[]) => buildIndex(files).map((e) => [e.name, e.file]);
+
+	test("an entry has the name of the object and the file it is in", () => {
+		const times = file("times~", page("*~", "MSP Operators", "Multiply two signals"));
+		expect(names([times, file("notes", "<foo/>"), join(dir, "gone.maxref.xml")])).toEqual([["*~", times]]);
 	});
+
+	test("a page that carries the name of an object with its own page goes by its file", () => {
+		const swap = file("swap", page("swap", "Math", "Swap two numbers"));
+		const fswap = file("fswap", page("swap", "Math", "Swap two floats"));
+		expect(names([swap, fswap])).toEqual([
+			["swap", swap],
+			["fswap", fswap],
+		]);
+	});
+
+	test("leaves out the operators of gen and RNBO patchers", () => {
+		const operator = (module: string) => `<c74object name='abs' module='${module}'></c74object>`;
+		expect(names([file("gen_common_abs", operator("gen-common")), file("rnbo_abs", operator("rnbo"))])).toEqual([]);
+	});
+});
+
+test("reads attributes in single quotes, as some packages write them", () => {
+	const xml = `<c74object name='jit.mo.func' category='jit.mo'><digest>Animate</digest>
+	<metadatalist><metadata name='tag'>Generators</metadata></metadatalist>
+	<objarglist><objarg name='Dimension "x"' optional='1' type='number'><digest>Size</digest></objarg></objarglist>
+	<seealsolist><seealso name='jit.mo.join'/></seealsolist></c74object>`;
+	expect(summarizeRefpage(xml)).toMatchObject({
+		name: "jit.mo.func",
+		arguments: [{ name: 'Dimension "x"', type: "number", optional: true, digest: "Size" }],
+		seealso: ["jit.mo.join"],
+	});
+	expect(parseRefpage(xml)?.tags).toEqual(["Generators"]);
 });
 
 test("tags make objects findable by role", () => {

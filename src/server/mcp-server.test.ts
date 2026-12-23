@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { Box, PatchContext } from "../shared/patch.ts";
 import { serveFakeBridge } from "./fake-bridge.ts";
 import { MAX_REFPAGES } from "./max-docs.ts";
+import { startServer } from "./server-process.ts";
 
 const REFUSED_CORD = "Max refused the cord";
 const box = (id: string, text: string): Box => ({
@@ -118,51 +119,11 @@ const bridge = serveFakeBridge(infoPath, (body) => {
 	return answer(cmd);
 });
 
-const server = Bun.spawn(["bun", join(import.meta.dir, "mcp-server.ts")], {
-	stdin: "pipe",
-	stdout: "pipe",
-	stderr: "inherit",
-	env: { ...process.env, MAX_BRIDGE_INFO: infoPath, MAX_ALLOW_SCRIPTS: "" },
-});
-const lines = server.stdout.pipeThrough(new TextDecoderStream()).getReader();
-let buffered = "";
-let nextId = 1;
-
-function send(message: object): void {
-	server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-}
-
-// One request, then the result of the response with the same id (the text of a tool result).
-async function request(method: string, params: object): Promise<{ isError: boolean; text: string }> {
-	const id = nextId++;
-	send({ id, method, params });
-	for (;;) {
-		const end = buffered.indexOf("\n");
-		if (end < 0) {
-			const { value, done } = await lines.read();
-			if (done) throw new Error("the MCP server closed its output");
-			buffered += value;
-			continue;
-		}
-		const message = JSON.parse(buffered.slice(0, end));
-		buffered = buffered.slice(end + 1);
-		if (message.id !== id) continue;
-		const { isError = false, content = [] } = message.result;
-		return { isError, text: content[0]?.text ?? "" };
-	}
-}
-
-const call = (name: string, args: object) => request("tools/call", { name, arguments: args });
-
-await request("initialize", {
-	protocolVersion: "2025-11-25",
-	capabilities: {},
-	clientInfo: { name: "test", version: "0" },
-});
-send({ method: "notifications/initialized" });
+const server = await startServer(infoPath, "2025-11-25");
+const { call } = server;
 
 afterAll(() => {
-	server.kill();
+	server.stop();
 	bridge.stop();
 });
 

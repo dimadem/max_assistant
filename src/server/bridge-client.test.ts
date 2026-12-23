@@ -1,9 +1,10 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRIDGE_VERSION } from "../shared/bridge-contract.ts";
-import { callBridge } from "./bridge-client.ts";
+import { callBridge, callBridgeFor } from "./bridge-client.ts";
 import { serveFakeBridge } from "./fake-bridge.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "bridge-"));
@@ -46,6 +47,29 @@ test("reports Max not running when the info file is missing, is not a bridge's, 
 	gone.stop();
 	expect(await errorWith(JSON.stringify(gone.info))).toContain("not running");
 	expect(commands).toBe(0);
+});
+
+test("a bridge that does not answer in time: the command may have run", async () => {
+	const silent = serveFakeBridge(infoPath, () => new Promise(() => {}));
+	const reply = await callBridgeFor(50, infoPath, "get_context", {});
+	silent.stop();
+	expect(reply).toEqual({
+		ok: false,
+		error:
+			"The Max bridge did not answer within 0.05 s: Max may be busy, or showing a dialog. The command may have run all the same: read the patch before you repeat it.",
+	});
+});
+
+test("a connection that breaks before the answer, or in the middle of it: the command may have run", async () => {
+	for (const answer of ["", 'HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{"ok"']) {
+		const breaking = createServer((socket) => socket.once("data", () => socket.end(answer)));
+		await new Promise<void>((resolve) => breaking.listen(0, "127.0.0.1", resolve));
+		const address = breaking.address();
+		if (address === null || typeof address === "string") throw new Error("no port");
+		const error = await errorWith(JSON.stringify({ port: address.port, version: BRIDGE_VERSION }));
+		breaking.close();
+		expect(error).toStartWith("The connection to the Max bridge broke before the answer was there. The command may");
+	}
 });
 
 test("an older bridge gets no command: the package is to be updated", async () => {

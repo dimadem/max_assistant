@@ -1,14 +1,12 @@
 /**
- * Searchable index over Max reference pages (*.maxref.xml).
- *
- * Built once per MCP-server process (lazily, on first search) so the agent
- * can ask "which object does X?" instead of having to know the name upfront.
+ * Searchable index over Max reference pages (*.maxref.xml), so the agent can
+ * ask "which object does X?" instead of having to know the name upfront.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 
-export interface ObjectEntry {
+interface ObjectEntry {
 	name: string;
 	module: string;
 	category: string;
@@ -17,6 +15,16 @@ export interface ObjectEntry {
 	tags: string[];
 	seealso: string[];
 }
+
+export interface IndexEntry extends ObjectEntry {
+	/** The page itself */
+	file: string;
+}
+
+export const REFPAGE = ".maxref.xml";
+
+/** What a page is called on disk: `times~` for `*~`. */
+export const pageTitle = (file: string): string => basename(file, REFPAGE);
 
 function decodeEntities(s: string): string {
 	return s
@@ -39,8 +47,8 @@ function firstTag(xml: string, tag: string): string {
 }
 
 function attr(tagText: string, name: string): string {
-	const m = tagText.match(new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`));
-	return m?.[1] ? decodeEntities(m[1]) : "";
+	const m = tagText.match(new RegExp(`\\b${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`));
+	return m?.[2] ? decodeEntities(m[2]) : "";
 }
 
 export function parseRefpage(xml: string): ObjectEntry | null {
@@ -52,11 +60,9 @@ export function parseRefpage(xml: string): ObjectEntry | null {
 	// Only the object-level <description>, not the per-inlet/method ones.
 	const head = xml.split(/<(?:inletlist|outletlist|objarglist|methodlist|attributelist)\b/)[0] ?? xml;
 
-	const seealso = [...xml.matchAll(/<seealso\b[^>]*\bname\s*=\s*"([^"]+)"/g)]
-		.map((m) => decodeEntities(m[1] ?? ""))
-		.filter(Boolean);
+	const seealso = [...xml.matchAll(/<seealso\b[^>]*>/g)].map((m) => attr(m[0], "name")).filter(Boolean);
 
-	const tags = [...xml.matchAll(/<metadata\s+name="tag"\s*>([\s\S]*?)<\/metadata>/g)]
+	const tags = [...xml.matchAll(/<metadata\s+name=["']tag["']\s*>([\s\S]*?)<\/metadata>/g)]
 		.map((m) => cleanText(m[1] ?? ""))
 		// the module name ("MSP", "Max") is on every page — useless as a tag
 		.filter((t) => t && t.toLowerCase() !== attr(root[0], "module").toLowerCase());
@@ -72,23 +78,25 @@ export function parseRefpage(xml: string): ObjectEntry | null {
 	};
 }
 
-export function buildIndex(refpagesRoot: string): ObjectEntry[] {
-	const out: ObjectEntry[] = [];
-	if (!existsSync(refpagesRoot)) return out;
-	for (const dir of readdirSync(refpagesRoot, { withFileTypes: true })) {
-		if (!dir.isDirectory()) continue;
-		const dirPath = join(refpagesRoot, dir.name);
-		for (const file of readdirSync(dirPath)) {
-			if (!file.endsWith(".maxref.xml")) continue;
-			try {
-				const entry = parseRefpage(readFileSync(join(dirPath, file), "utf-8"));
-				if (entry) out.push(entry);
-			} catch {
-				/* unreadable page — skip */
-			}
-		}
+// The operators of gen and RNBO patchers: no objects of a Max patch, and many are named like one.
+const OTHER_PATCHERS = /^(gen|rnbo)\b/;
+
+function readEntry(file: string): ObjectEntry | null {
+	try {
+		return parseRefpage(readFileSync(file, "utf-8"));
+	} catch {
+		return null; // unreadable page: the others are left
 	}
-	return out;
+}
+
+export function buildIndex(files: string[]): IndexEntry[] {
+	const titles = new Set(files.map(pageTitle));
+	return files.flatMap((file) => {
+		const entry = readEntry(file);
+		if (entry === null || OTHER_PATCHERS.test(entry.module)) return [];
+		// Some pages carry the name of an object that has its own page: that of fswap says "swap".
+		return [{ ...entry, name: titles.has(entry.name) ? pageTitle(file) : entry.name, file }];
+	});
 }
 
 function tokenize(s: string): string[] {

@@ -21,7 +21,11 @@ const PROJECT_ROOT = packageRoot(dirname(fileURLToPath(import.meta.url)));
 // Overridable for tests so they never touch the live bridge file.
 export const BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join(PROJECT_ROOT, ".bridge.json");
 
+/** How long to wait for an answer: the bridge answers in the turn it reads a command, so a late one means that Max is stuck. */
+const ANSWER_MS = 10_000;
+
 const NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge.";
+const MAY_HAVE_RUN = "The command may have run all the same: read the patch before you repeat it.";
 
 // A bridge without the abstraction around it has no console tap and no meters.
 export const bareBridge = (cannot: string) =>
@@ -49,7 +53,26 @@ function versionMismatch(bridge: number | null): string | null {
 
 const failure = (error: string): BridgeFailure => ({ ok: false, error });
 
-export async function callBridge<K extends BridgeCommand>(
+/** Whether nobody listened at the port. Node says so in the cause of the error, Bun in the error. */
+function isRefused(error: unknown): boolean {
+	if (!(error instanceof Error)) return false;
+	if ("code" in error && (error.code === "ECONNREFUSED" || error.code === "ConnectionRefused")) return true;
+	return isRefused(error.cause);
+}
+
+function lostAnswer(error: unknown, answerMs: number): string {
+	if (isRefused(error)) return NOT_RUNNING;
+	if (error instanceof Error && error.name === "TimeoutError")
+		return `The Max bridge did not answer within ${answerMs / 1000} s: Max may be busy, or showing a dialog. ${MAY_HAVE_RUN}`;
+	return `The connection to the Max bridge broke before the answer was there. ${MAY_HAVE_RUN}`;
+}
+
+export const callBridge = <K extends BridgeCommand>(infoPath: string, type: K, params: BridgeCommands[K]["params"]) =>
+	callBridgeFor(ANSWER_MS, infoPath, type, params);
+
+/** callBridge with another limit on the wait for the answer. */
+export async function callBridgeFor<K extends BridgeCommand>(
+	answerMs: number,
 	infoPath: string,
 	type: K,
 	params: BridgeCommands[K]["params"],
@@ -69,10 +92,11 @@ export async function callBridge<K extends BridgeCommand>(
 			method: "POST",
 			headers: { "content-type": "application/json", "x-bridge-token": token },
 			body: JSON.stringify({ type, ...params }),
+			signal: AbortSignal.timeout(answerMs),
 		});
 		const reply: BridgeReply<K> = await res.json();
 		return reply;
-	} catch {
-		return failure(NOT_RUNNING);
+	} catch (e) {
+		return failure(lostAnswer(e, answerMs));
 	}
 }
