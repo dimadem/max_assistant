@@ -7,12 +7,21 @@
 import type { BridgeCommand, BridgeCommands, BridgeReply } from "../shared/bridge-contract.ts";
 import { audioCommands } from "./audio.ts";
 import { consoleCommands } from "./console.ts";
+import { fileCommands } from "./files.ts";
 import type { Handlers } from "./handler.ts";
 import { mutations } from "./mutations.ts";
 import { navigation } from "./navigation.ts";
 import type { Params } from "./request.ts";
+import { scriptCommands } from "./scripts.ts";
 
-const commands: Handlers<BridgeCommand> = { ...navigation, ...consoleCommands, ...audioCommands, ...mutations };
+const commands: Handlers<BridgeCommand> = {
+	...navigation,
+	...fileCommands,
+	...scriptCommands,
+	...consoleCommands,
+	...audioCommands,
+	...mutations,
+};
 
 function isCommand(type: string): type is BridgeCommand {
 	return Object.hasOwn(commands, type);

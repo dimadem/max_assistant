@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { BridgeCommands } from "../../shared/bridge-contract.ts";
 import { BRIDGE_INFO, callBridge } from "../bridge-client.ts";
 import { describePatch, FULL } from "../patch-view.ts";
+import { posixPath, VOLUMES } from "../project-files.ts";
 import { fail, json, READ, WRITE } from "./tool.ts";
 
 // open_subpatcher / close_subpatcher → the level arrived at, as get_patch_context shows it.
@@ -25,7 +26,9 @@ async function patches<K extends "list_patches" | "select_patch">(
 	params: BridgeCommands[K]["params"],
 ): Promise<CallToolResult> {
 	const reply = await callBridge(BRIDGE_INFO, type, params);
-	return reply.ok ? json({ patches: reply.patches }) : fail(reply.error, null);
+	if (!reply.ok) return fail(reply.error, null);
+	const onDisk = (path: string | null) => (path === null ? null : posixPath(path, VOLUMES));
+	return json({ patches: reply.patches.map((patch) => ({ ...patch, path: onDisk(patch.path) })) });
 }
 
 export function registerNavigationTools(server: McpServer): void {
@@ -34,7 +37,7 @@ export function registerNavigationTools(server: McpServer): void {
 		{
 			title: "Open patches",
 			description:
-				"Patcher windows open in Max that can be edited: `title`, and `target: true` for the one edits go to. A patch opened while Max was in the background shows up once Max has been in front.",
+				"Patcher windows open in Max that can be edited: `title`, `path` (its file, null when never saved), and `target: true` for the one edits go to. While Max is in the background a newly opened patch can be missing: it shows up once Max has been in front.",
 			inputSchema: z.object({}),
 			annotations: READ,
 		},
@@ -46,11 +49,11 @@ export function registerNavigationTools(server: McpServer): void {
 		{
 			title: "Choose patch",
 			description:
-				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Returns the open patches.",
+				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
 			inputSchema: z.object({ title: z.string().nullable().describe("Exact title from list_patches, or null") }),
 			annotations: WRITE,
 		},
-		async (p) => patches("select_patch", p),
+		async ({ title }) => patches("select_patch", { title, path: null }),
 	);
 
 	server.registerTool(

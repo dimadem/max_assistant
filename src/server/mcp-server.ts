@@ -17,6 +17,7 @@ import { registerAudioTools } from "./tools/audio.ts";
 import { registerConsoleTools } from "./tools/console.ts";
 import { registerDocsTools } from "./tools/docs.ts";
 import { registerEditingTools } from "./tools/editing.ts";
+import { registerFileTools } from "./tools/files.ts";
 import { registerNavigationTools } from "./tools/navigation.ts";
 import { registerReadingTools } from "./tools/reading.ts";
 
@@ -27,6 +28,7 @@ function createServer(): McpServer {
 	registerConsoleTools(server);
 	registerAudioTools(server);
 	registerNavigationTools(server);
+	registerFileTools(server);
 	registerDocsTools(server);
 	registerEditingTools(server);
 	registerResources(server);

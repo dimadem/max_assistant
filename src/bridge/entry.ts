@@ -4,10 +4,10 @@
  * via an object inside the patch, the sentinel.
  */
 
-export interface Entry {
+import type { PatchIdentity } from "./open-patches.ts";
+
+export interface Entry extends PatchIdentity {
 	p: Patcher;
-	/** Window title without its "(unlocked)"… suffix */
-	title: string;
 	/** `null` for an empty patch */
 	sentinel: Maxobj | null;
 }
@@ -19,12 +19,14 @@ function cleanTitle(title: string): string {
 export function remember(p: Patcher): Entry {
 	let sentinel: Maxobj | null = null;
 	let title = "";
+	let path = "";
 	try {
 		const first = p.firstobject;
 		if (first?.valid) sentinel = first;
 		title = cleanTitle(p.wind.title || p.name);
+		path = p.filepath;
 	} catch {}
-	return { p, title, sentinel };
+	return { p, title, path, sentinel };
 }
 
 export function safeValid(obj: Maxobj): boolean {
@@ -35,8 +37,8 @@ export function safeValid(obj: Maxobj): boolean {
 	}
 }
 
-// Empty patches have no sentinel: assumed alive until the user focuses another
-// patch (the tracker replaces the entry) — they get one after the first edit.
+// Empty patches have no sentinel: assumed alive until the window list, read by
+// target.ts, no longer has them — they get one after the first edit.
 export function alive(e: Entry | null): boolean {
 	return !!e && (e.sentinel ? safeValid(e.sentinel) : true);
 }

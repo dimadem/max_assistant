@@ -157,6 +157,9 @@ function createFragment(cmd: Params<"create_fragment">, level: Patcher): Edited<
 }
 
 // Runs `edit` on the level the caller saw and answers a success with that level as it is now.
+// The reference does not say that scripting marks a patch as modified. It is
+// marked here ([thispatcher]'s `dirty`), at the top: the edit counts as unsaved
+// for close_patch, and Max asks before it closes the window.
 function mutation<Cmd, Result>(
 	edit: (cmd: Cmd, level: Patcher) => Outcome<Result>,
 ): (cmd: Cmd) => Outcome<Result & { context: PatchContext }> {
@@ -166,7 +169,9 @@ function mutation<Cmd, Result>(
 		if (!at.ok) return at;
 		const result = edit(cmd, at.level);
 		refreshEntries(target);
-		return result.ok ? { ...result, context: snapshot(at.level) } : result;
+		if (!result.ok) return result;
+		target.message("dirty");
+		return { ...result, context: snapshot(at.level) };
 	};
 }
 

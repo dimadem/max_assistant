@@ -30,12 +30,19 @@ const context: PatchContext = {
 };
 const inside: PatchContext = { patch: "demo", path: ["voice"], boxes: [box("in", "inlet")], connections: [] };
 const patches = [
-	{ title: "demo", target: true },
-	{ title: "other", target: false },
+	{ title: "demo", path: "No Such Disk:/shows/demo.maxpat", target: true },
+	{ title: "other", path: null, target: false },
 ];
+const patchesOnDisk = [{ ...patches[0], path: "/Volumes/No Such Disk/shows/demo.maxpat" }, patches[1]];
+const files = {
+	patch: { title: "demo", path: "No Such Disk:/shows/demo.maxpat", unsaved: true },
+	patchers: [{ path: "No Such Disk:/shows/voice.maxpat", unsaved: false }],
+	scripts: [{ object: "node.script", file: "a.mjs", patcher: null, found: null, running: false }],
+};
+const UNSAVED = "Edits in Max that are not saved would be lost: demo.maxpat";
 
 // Fake Max: creates every object it is asked for and refuses every patchcord;
-// it knows two patches and one subpatcher. Its audio output clips on channel 1
+// it knows two patches, one of them with unsaved edits, and one subpatcher. Its audio output clips on channel 1
 // and is silent on channel 2, in a reading a previous measure_audio started
 // (never, when `cut`); audio switches two get_audio calls after set_audio.
 // Tests set `audio`.
@@ -44,6 +51,7 @@ interface Command {
 	objects: { name: string }[];
 	connections: object[];
 	title: string | null;
+	path: string | null;
 	id: string;
 	seconds: number;
 	on: boolean;
@@ -59,6 +67,11 @@ function answer(cmd: Command): object {
 			return { ok: true, patches };
 		case "select_patch":
 			return cmd.title === "gone" ? { ok: false, error: 'No open patch is titled "gone".' } : { ok: true, patches };
+		case "get_files":
+			return { ok: true, ...files };
+		case "save_patch":
+		case "close_patch":
+			return { ok: false, error: UNSAVED };
 		case "open_subpatcher":
 			return cmd.id === "voice" ? { ok: true, context: inside } : { ok: false, error: `${cmd.id} is not a subpatcher` };
 		case "close_subpatcher":
@@ -234,16 +247,19 @@ test("get_patch_context shows the path, and marks only the boxes that are subpat
 	expect(patch.objects[2]).toMatchObject({ id: "voice", subpatcher: true });
 });
 
-test("list_patches returns the open patches with the target marked", async () => {
+test("list_patches returns the open patches with their files and the target marked", async () => {
 	const { isError, text } = await call("list_patches", {});
-	expect({ isError, patches: JSON.parse(text).patches }).toEqual({ isError: false, patches });
+	expect({ isError, patches: JSON.parse(text).patches }).toEqual({ isError: false, patches: patchesOnDisk });
 });
 
 test("select_patch sends the title, or null to follow focus again, and reports a refusal", async () => {
 	seen.length = 0;
-	expect(JSON.parse((await call("select_patch", { title: "other" })).text)).toEqual({ patches });
+	expect(JSON.parse((await call("select_patch", { title: "other" })).text)).toEqual({ patches: patchesOnDisk });
 	expect((await call("select_patch", { title: null })).isError).toBe(false);
-	expect(seen.map((c) => c.title)).toEqual(["other", null]);
+	expect(seen.map((c) => [c.title, c.path])).toEqual([
+		["other", null],
+		[null, null],
+	]);
 	expect(await call("select_patch", { title: "gone" })).toEqual({
 		isError: true,
 		text: 'No open patch is titled "gone".',
@@ -263,6 +279,26 @@ test("open_subpatcher and close_subpatcher answer with the level they arrive at"
 
 test("open_subpatcher passes on the refusal for a box that is not a subpatcher", async () => {
 	expect(await call("open_subpatcher", { id: "osc" })).toEqual({ isError: true, text: "osc is not a subpatcher" });
+});
+
+test("get_project_files gives the paths on disk", async () => {
+	const { isError, text } = await call("get_project_files", {});
+	expect(isError).toBe(false);
+	expect(JSON.parse(text)).toEqual({
+		patch: { title: "demo", path: "/Volumes/No Such Disk/shows/demo.maxpat", unsaved: true },
+		project: null,
+		abstractions: [{ path: "/Volumes/No Such Disk/shows/voice.maxpat", unsaved: false }],
+		scripts: [{ object: "node.script", file: "a.mjs", path: null, patcher: null, running: false }],
+	});
+});
+
+test("save_patch passes on the bridge's refusal; the tools that need a file on disk refuse without one", async () => {
+	seen.length = 0;
+	expect(await call("save_patch", {})).toEqual({ isError: true, text: UNSAVED });
+	expect((await call("reload_patch", {})).text).toContain("is not on disk any more");
+	expect((await call("open_patch", { path: "/no/such.maxpat" })).text).toContain("There is no file");
+	expect((await call("restart_script", { path: "/no/such.mjs" })).text).toContain("existing file");
+	expect(seen.map((c) => c.type)).toEqual(["get_files", "save_patch", "get_files"]);
 });
 
 function reset(state: Partial<typeof audio>): void {

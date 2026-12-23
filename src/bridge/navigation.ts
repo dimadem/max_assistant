@@ -28,19 +28,20 @@ export const navigation: Handlers<
 	select_patch(cmd) {
 		if (!isStandalone())
 			return { ok: false, error: "The bridge lives in the patch it edits: there is no other patch to select." };
-		if (cmd.title === null) lock(null);
+		const { title, path } = cmd;
+		if (title === null && path === null) lock(null);
 		else {
-			const [titled, ...others] = knownPatches().filter((e) => e.title === cmd.title);
-			if (!titled || others.length) {
+			const [chosen, ...others] = knownPatches().filter((e) => (path === null ? e.title === title : e.path === path));
+			if (!chosen || others.length) {
 				const titles = listPatches().map((p) => `"${p.title}"`);
 				return {
 					ok: false,
-					error: `${titled ? "More than one" : "No"} open patch is titled "${cmd.title}". Open patches: ${titles.join(", ") || "none"}`,
+					error: `${chosen ? "More than one" : "No"} open patch is ${path === null ? `titled "${title}"` : `the file "${path}"`}. Open patches: ${titles.join(", ") || "none"}`,
 				};
 			}
-			lock(titled);
+			lock(chosen);
 		}
-		leaveTo(""); // a chosen patch starts at its top level
+		leaveTo(null); // a chosen patch starts at its top level
 		return { ok: true, patches: listPatches() };
 	},
 

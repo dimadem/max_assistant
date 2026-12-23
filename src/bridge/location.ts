@@ -12,6 +12,7 @@ import { remember } from "./entry.ts";
 import type { Outcome } from "./handler.ts";
 import { hostBox } from "./host.ts";
 import { clearIds } from "./ids.ts";
+import { type PatchIdentity, samePatch } from "./open-patches.ts";
 
 /** A subpatcher box that was entered, and the name of its patcher as last seen */
 interface Step extends BoxIdentity {
@@ -19,7 +20,7 @@ interface Step extends BoxIdentity {
 }
 
 let location: Step[] = []; // subpatcher boxes entered, outermost first
-let located = ""; // title of the patch `location` and the ids belong to
+let located: PatchIdentity | null = null; // the patch `location` and the ids belong to
 
 /** The boxes of one level, without the one that hosts the bridge. */
 export function listObjects(level: Patcher): Maxobj[] {
@@ -47,12 +48,12 @@ export function isSubpatcher(obj: Maxobj): boolean {
 
 /** Where a snapshot is taken: the patch the location belongs to, and the subpatcher names from its top. */
 export function where(): { patch: string; path: string[] } {
-	return { patch: located, path: location.map((step) => step.name) };
+	return { patch: located?.title ?? "", path: location.map((step) => step.name) };
 }
 
-/** Back to the top level, of the patch titled `title`. */
-export function leaveTo(title: string): void {
-	located = title;
+/** Back to the top level, of `patch`; `null`: of whatever patch is the target next. */
+export function leaveTo(patch: PatchIdentity | null): void {
+	located = patch;
 	location = [];
 	clearIds();
 }
@@ -72,11 +73,14 @@ function followLocation(target: Patcher): Patcher | null {
 // The patcher to act on. null: the subpatcher we were in is gone — deleted, or
 // the target is another patch now — and we are back at the top level.
 export function currentLevel(target: Patcher): Patcher | null {
-	const title = remember(target).title;
-	const level = title === located ? followLocation(target) : null;
-	if (level) return level;
+	const { title, path } = remember(target);
+	const level = located && samePatch(located, { title, path }) ? followLocation(target) : null;
+	if (level) {
+		located = { title, path };
+		return level;
+	}
 	const lost = location.length > 0;
-	leaveTo(title);
+	leaveTo({ title, path });
 	return lost ? null : target;
 }
 

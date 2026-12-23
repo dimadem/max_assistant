@@ -28,8 +28,8 @@ declare var max: Max;
 
 /** Prints to the Max console (no line break of its own). */
 declare function post(...args: (string | number)[]): void;
-/** Sends `selector` to the receivers named `objectName`. */
-declare function messnamed(objectName: string, selector: string): void;
+/** Sends `selector` and its arguments to the receivers named `objectName`. */
+declare function messnamed(objectName: string, selector: string, ...args: (string | number)[]): void;
 
 interface Max {
 	/** `null` while no patcher window of Max is in front */
@@ -57,13 +57,17 @@ interface Maxobj {
 	readonly patcher: Patcher;
 	readonly patchcords: { readonly inputs: MaxobjConnection[]; readonly outputs: MaxobjConnection[] };
 	message(message: string, ...args: (string | number)[]): void;
-	/** `null` for a box that holds no patcher */
+	/** The reference gives number, number[] and string; what an attribute without a value reads as is not documented. */
+	getattr(name: string): unknown;
+	/** `null` for a box that holds no patcher. Of a poly~, the reference has an instance number as argument: without it, one instance. */
 	subpatcher(): Patcher | null;
 }
 
 interface Wind {
 	title: string;
 	readonly visible: 0 | 1;
+	/** "Whether the window's contents have been modified": a boolean in the reference, not read in a live Max yet */
+	readonly dirty: boolean | 0 | 1;
 	/** [left, top, right, bottom], screen coordinates */
 	location: [number, number, number, number];
 	readonly assoc: Patcher;

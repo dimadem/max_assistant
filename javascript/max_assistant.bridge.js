@@ -161,13 +161,15 @@
   function remember(p) {
     let sentinel = null;
     let title = "";
+    let path = "";
     try {
       const first = p.firstobject;
       if (first?.valid)
         sentinel = first;
       title = cleanTitle(p.wind.title || p.name);
+      path = p.filepath;
     } catch {}
-    return { p, title, sentinel };
+    return { p, title, path, sentinel };
   }
   function safeValid(obj) {
     try {
@@ -233,6 +235,60 @@
     shared.hosts = (shared.hosts ?? []).filter((host) => host !== ownHost);
   }
 
+  // src/bridge/contents.ts
+  var NODE = "node.script";
+  var FILE_IN_TEXT = ["js", "v8", NODE];
+  var FILE_IN_ATTRIBUTE = ["jsui", "v8ui"];
+  function firstArgument(boxtext) {
+    const [, quoted, plain] = /^\s*\S+\s+(?:"((?:\\.|[^"\\])*)"|((?:\\.|[^\s\\])+))/.exec(boxtext) ?? [];
+    if (plain?.startsWith("@"))
+      return null;
+    return (quoted ?? plain ?? "").replace(/\\(.)/g, "$1") || null;
+  }
+  function scriptFile(box) {
+    if (FILE_IN_TEXT.includes(box.maxclass))
+      return firstArgument(box.boxtext);
+    if (!FILE_IN_ATTRIBUTE.includes(box.maxclass))
+      return null;
+    const file = box.getattr("filename");
+    return typeof file === "string" && file ? file : null;
+  }
+  function atomsOf(value) {
+    const values = Array.isArray(value) ? value : [value];
+    return values.filter((v) => typeof v === "number" || typeof v === "string" && v !== "");
+  }
+  function isUnsaved(level) {
+    try {
+      const { dirty } = level.wind;
+      return dirty !== 0 && dirty !== false;
+    } catch {
+      return true;
+    }
+  }
+  function contentsOf(top, boxesOf) {
+    const files = new Map;
+    const scripts = [];
+    const visit = (level, path, repeated) => {
+      files.set(path, files.get(path) === true || isUnsaved(level));
+      for (const box of boxesOf(level)) {
+        const file = scriptFile(box);
+        if (file)
+          scripts.push({ box, file, patcher: path || null, repeated });
+        const inside = box.subpatcher();
+        if (!inside)
+          continue;
+        const own = inside.filepath;
+        if (own)
+          visit(inside, own, repeated || files.has(own));
+        else
+          visit(inside, path, repeated);
+      }
+    };
+    visit(top, top.filepath, false);
+    const [itself, ...patchers] = [...files].map(([path, unsaved]) => ({ path, unsaved }));
+    return { unsaved: itself?.unsaved ?? true, patchers, scripts };
+  }
+
   // src/bridge/ids.ts
   var registry = [];
   var nextObjId = 1;
@@ -260,9 +316,23 @@
     return registry.find((r) => r.id === id)?.obj ?? null;
   }
 
+  // src/bridge/open-patches.ts
+  function samePatch(a, b) {
+    return a.path === b.path && (a.path !== "" || a.title === b.title);
+  }
+  function withSeen(known, seen) {
+    const unseen = [...known];
+    for (const patch of seen) {
+      const at = unseen.findIndex((other) => samePatch(other, patch));
+      if (at >= 0)
+        unseen.splice(at, 1);
+    }
+    return [...unseen, ...seen];
+  }
+
   // src/bridge/location.ts
   var location = [];
-  var located = "";
+  var located = null;
   function listObjects(level) {
     const skip = hostBox();
     const objs = [];
@@ -283,10 +353,10 @@
     return subpatcherOf(obj) !== null;
   }
   function where() {
-    return { patch: located, path: location.map((step) => step.name) };
+    return { patch: located?.title ?? "", path: location.map((step) => step.name) };
   }
-  function leaveTo(title) {
-    located = title;
+  function leaveTo(patch) {
+    located = patch;
     location = [];
     clearIds();
   }
@@ -303,12 +373,14 @@
     return level;
   }
   function currentLevel(target) {
-    const title = remember(target).title;
-    const level = title === located ? followLocation(target) : null;
-    if (level)
+    const { title, path } = remember(target);
+    const level = located && samePatch(located, { title, path }) ? followLocation(target) : null;
+    if (level) {
+      located = { title, path };
       return level;
+    }
     const lost = location.length > 0;
-    leaveTo(title);
+    leaveTo({ title, path });
     return lost ? null : target;
   }
   var LOST_LEVEL = {
@@ -335,6 +407,9 @@
   var knownText = new Map;
   function rememberText(varname, text) {
     knownText.set(varname, text);
+  }
+  function forgetTexts() {
+    knownText.clear();
   }
   function isSelected(obj) {
     try {
@@ -410,6 +485,7 @@
   var lastFocused = null;
   var pinned = null;
   var openPatches = [];
+  var behind = [];
   function patchWindows(wind, hosts) {
     const entries = [];
     for (let w = wind;w; w = w.next) {
@@ -419,6 +495,17 @@
     }
     return entries;
   }
+  function readWindows() {
+    const hosts = bridgeHosts();
+    const front = max.frontpatcher;
+    const known = front ? [] : openPatches.filter((e) => e.sentinel !== null || !behind.includes(e));
+    const seen = patchWindows(front ? front.wind : ownTop().wind, hosts);
+    behind = front ? [] : seen;
+    openPatches = withSeen(known, seen);
+  }
+  function listed(e) {
+    return e && (e.sentinel || openPatches.some((open) => samePatch(open, e))) ? e : null;
+  }
   var focusTracker = new Task(() => {
     try {
       const hosts = bridgeHosts();
@@ -427,7 +514,9 @@
         const top = topLevel(front);
         if (!isHost(top, hosts))
           lastFocused = remember(top);
-        openPatches = patchWindows(front.wind, hosts);
+        readWindows();
+        pinned = listed(pinned);
+        lastFocused = listed(lastFocused);
       }
       if (isStandalone())
         forgetClosed();
@@ -460,15 +549,16 @@
   }
   function knownPatches() {
     forgetClosed();
+    try {
+      readWindows();
+    } catch {}
     const created = createdTarget;
-    const listed = !created || openPatches.some((e) => e.title === created.title);
-    return listed ? openPatches : [...openPatches, created];
+    return !created || openPatches.some((e) => samePatch(e, created)) ? openPatches : [...openPatches, created];
   }
   function listPatches() {
-    if (!isStandalone())
-      return [{ title: remember(ownTop()).title, target: true }];
-    const target = pickEntry();
-    return knownPatches().map((e) => ({ title: e.title, target: !!target && e.title === target.title }));
+    const target = isStandalone() ? pickEntry() : remember(ownTop());
+    const patches = isStandalone() ? knownPatches() : [remember(ownTop())];
+    return patches.map((e) => ({ title: e.title, path: e.path || null, target: !!target && samePatch(e, target) }));
   }
   function pickTarget() {
     if (!isStandalone())
@@ -497,12 +587,104 @@
     return pickTarget() ?? openTarget();
   }
   function refreshEntries(target) {
-    const { title, sentinel } = remember(target);
+    const edited = remember(target);
     for (const e of [pinned, lastFocused, createdTarget, ...openPatches]) {
-      if (e?.title === title)
-        e.sentinel = sentinel;
+      if (e && samePatch(e, edited))
+        e.sentinel = edited.sentinel;
     }
   }
+  function closeTarget(target) {
+    const closing = remember(target);
+    const others = (e) => e && !samePatch(e, closing) ? e : null;
+    pinned = others(pinned);
+    lastFocused = others(lastFocused);
+    createdTarget = others(createdTarget);
+    openPatches = openPatches.filter(others);
+    if (closing.sentinel)
+      openPatches.push(closing);
+    target.message("wclose");
+  }
+
+  // src/bridge/files.ts
+  var NO_TARGET = "No patch is chosen: click its window in Max, choose an open one with select_patch, or open a file with open_patch.";
+  var nameOf = (path) => path.split("/").pop() ?? path;
+  function findFile(name) {
+    const f = new File(name, "read");
+    if (!f.isopen)
+      return null;
+    const folder = f.foldername;
+    f.close();
+    return `${folder.replace(/\/+$/, "")}/${nameOf(name)}`;
+  }
+  var fileCommands = {
+    get_files() {
+      const target = pickTarget();
+      if (!target)
+        return { ok: false, error: NO_TARGET };
+      const { title, path } = remember(target);
+      const { unsaved, patchers, scripts } = contentsOf(target, listObjects);
+      return {
+        ok: true,
+        patch: { title, path: path || null, unsaved },
+        patchers,
+        scripts: scripts.filter((script) => !script.repeated).map(({ box, file, patcher }) => ({
+          object: box.maxclass,
+          file,
+          patcher,
+          found: findFile(file),
+          running: box.maxclass === NODE ? box.getattr("running") === 1 : null
+        }))
+      };
+    },
+    open_patch(cmd) {
+      if (!isStandalone())
+        return {
+          ok: false,
+          error: "The bridge lives in the patch it edits: it can't work on another one. Open it in Max by hand."
+        };
+      messnamed("max", "openfile", `max_assistant_${Date.now()}`, cmd.path);
+      return { ok: true };
+    },
+    save_patch() {
+      const target = pickTarget();
+      if (!target)
+        return { ok: false, error: NO_TARGET };
+      const path = target.filepath;
+      if (!path)
+        return {
+          ok: false,
+          error: "This patch was never saved: Max would ask where to put it. Ask the user to save it once (File > Save)."
+        };
+      const { unsaved } = contentsOf(target, listObjects);
+      if (unsaved)
+        target.message("write");
+      return { ok: true, path, asked: unsaved };
+    },
+    close_patch() {
+      const target = pickTarget();
+      if (!target)
+        return { ok: false, error: NO_TARGET };
+      if (!isStandalone())
+        return {
+          ok: false,
+          error: "The bridge lives in this patch and would close with it. Ask the user to close and open the patch by hand."
+        };
+      const path = target.filepath;
+      if (!path)
+        return { ok: false, error: "This patch was never saved: there is no file to open it from again." };
+      const { unsaved, patchers } = contentsOf(target, listObjects);
+      const modified = [{ path, unsaved }, ...patchers].filter((file) => file.unsaved).map((file) => nameOf(file.path));
+      if (modified.length)
+        return {
+          ok: false,
+          error: `Edits in Max that are not saved would be lost: ${modified.join(", ")} (paths: get_project_files, \`unsaved: true\`). save_patch saves the patch itself, overwriting its file; a file inside it the user saves or closes in Max. Ask the user which version to keep.`
+        };
+      leaveTo(null);
+      forgetTexts();
+      closeTarget(target);
+      return { ok: true, path };
+    }
+  };
 
   // src/bridge/mutations.ts
   function isBogus(obj) {
@@ -635,7 +817,10 @@
         return at;
       const result = edit(cmd, at.level);
       refreshEntries(target);
-      return result.ok ? { ...result, context: snapshot(at.level) } : result;
+      if (!result.ok)
+        return result;
+      target.message("dirty");
+      return { ...result, context: snapshot(at.level) };
     };
   }
   var mutations = {
@@ -664,20 +849,21 @@
     select_patch(cmd) {
       if (!isStandalone())
         return { ok: false, error: "The bridge lives in the patch it edits: there is no other patch to select." };
-      if (cmd.title === null)
+      const { title, path } = cmd;
+      if (title === null && path === null)
         lock(null);
       else {
-        const [titled, ...others] = knownPatches().filter((e) => e.title === cmd.title);
-        if (!titled || others.length) {
+        const [chosen, ...others] = knownPatches().filter((e) => path === null ? e.title === title : e.path === path);
+        if (!chosen || others.length) {
           const titles = listPatches().map((p) => `"${p.title}"`);
           return {
             ok: false,
-            error: `${titled ? "More than one" : "No"} open patch is titled "${cmd.title}". Open patches: ${titles.join(", ") || "none"}`
+            error: `${chosen ? "More than one" : "No"} open patch is ${path === null ? `titled "${title}"` : `the file "${path}"`}. Open patches: ${titles.join(", ") || "none"}`
           };
         }
-        lock(titled);
+        lock(chosen);
       }
-      leaveTo("");
+      leaveTo(null);
       return { ok: true, patches: listPatches() };
     },
     open_subpatcher(cmd) {
@@ -716,8 +902,47 @@
     return at.ok ? { ok: true, context: snapshot(at.level) } : at;
   }
 
+  // src/bridge/scripts.ts
+  function boxesOf(target, wanted) {
+    const boxes = contentsOf(target, listObjects).scripts.filter(({ file, patcher }) => wanted.some((ref) => ref.file === file && ref.patcher === patcher)).map(({ box }) => box);
+    return {
+      node: boxes.filter((box) => box.maxclass === NODE),
+      compiled: boxes.filter((box) => box.maxclass !== NODE)
+    };
+  }
+  var scriptCommands = {
+    get_running(cmd) {
+      const target = pickTarget();
+      if (!target)
+        return { ok: false, error: NO_TARGET };
+      const { node } = boxesOf(target, cmd.scripts);
+      return { ok: true, boxes: node.length, running: node.filter((box) => box.getattr("running") === 1).length };
+    },
+    control_script(cmd) {
+      const target = pickTarget();
+      if (!target)
+        return { ok: false, error: NO_TARGET };
+      const { node, compiled } = boxesOf(target, cmd.scripts);
+      if (cmd.action === "compile") {
+        for (const box of compiled)
+          box.message("compile");
+        return { ok: true, boxes: compiled.length };
+      }
+      for (const box of node)
+        box.message("script", cmd.action, ...cmd.action === "start" ? atomsOf(box.getattr("args")) : []);
+      return { ok: true, boxes: node.length };
+    }
+  };
+
   // src/bridge/commands.ts
-  var commands = { ...navigation, ...consoleCommands, ...audioCommands, ...mutations };
+  var commands = {
+    ...navigation,
+    ...fileCommands,
+    ...scriptCommands,
+    ...consoleCommands,
+    ...audioCommands,
+    ...mutations
+  };
   function isCommand(type) {
     return Object.hasOwn(commands, type);
   }
@@ -871,7 +1096,7 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   }
 
   // src/bridge/bridge.ts
-  var VERSION = "v38";
+  var VERSION = "v39";
   globalThis.autowatch = 1;
   globalThis.inlets = 1;
   globalThis.outlets = 0;

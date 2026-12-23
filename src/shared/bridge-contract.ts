@@ -3,6 +3,8 @@
  * compiled against it (the bridge's command table in src/bridge/commands.ts).
  *
  * Every field is always present on the wire — absent values are `null`.
+ * Paths are written the way Max gives them ("Macintosh HD:/Users/…"): the
+ * server translates (src/server/project-files.ts).
  */
 
 import type { Connection, PatchContext } from "./patch.ts";
@@ -59,8 +61,39 @@ export interface FragmentFailures {
 interface OpenPatch {
 	/** Window title, as in `PatchContext.patch` */
 	title: string;
+	/** Its file; `null` when it was never saved */
+	path: string | null;
 	/** Edits currently go to this one */
 	target: boolean;
+}
+
+/** A patcher file. */
+interface PatcherFile {
+	path: string;
+	/** Max has edits of it that are not in the file, or does not say that it has none */
+	unsaved: boolean;
+}
+
+/**
+ * The script of a box, by what the box itself says: the bridge cannot tell
+ * which file on disk that is (the server can), and the same name in two
+ * patcher files may stand for two files.
+ */
+export interface ScriptRef {
+	/** The file, as the box names it: "dmx.js" */
+	file: string;
+	/** The patcher file the box is in; `null` in a patch that was never saved */
+	patcher: string | null;
+}
+
+/** A box that runs a script file. */
+export interface ScriptBox extends ScriptRef {
+	/** js, v8, jsui, v8ui or node.script */
+	object: string;
+	/** Where Max finds a file of that name from the bridge's own patcher: a hint, not what the box has loaded */
+	found: string | null;
+	/** Is the process of a node.script running; `null` for the other objects */
+	running: boolean | null;
 }
 
 /** No params: nothing may be passed. */
@@ -102,10 +135,48 @@ export interface BridgeCommands {
 	get_audio: { params: Empty; result: { metering: boolean; dsp: boolean } };
 	/** Asks Max to turn audio on or off. Max does it about 0.1 s later: get_audio then shows the state reached. */
 	set_audio: { params: { on: boolean }; result: Nothing };
-	/** Patches seen while Max was last in front (see the bridge script), and the one the bridge opened. */
+	/** With Max in front, every patch window. In the background, those behind the bridge's own window, those known from before that are still open, and the one the bridge opened. */
 	list_patches: { params: Empty; result: { patches: OpenPatch[] } };
-	/** Lock edits to the patch with this title; `null` goes back to following the focused window. */
-	select_patch: { params: { title: string | null }; result: { patches: OpenPatch[] } };
+	/** Lock edits to one open patch: the one of the file `path`, or with `path` null the one titled `title`. Both `null`: go back to following the focused window. */
+	select_patch: { params: { title: string | null; path: string | null }; result: { patches: OpenPatch[] } };
+	/**
+	 * The files of the whole target patch, whatever level the location is at:
+	 * the patcher files loaded inside it, each once, and the script boxes. A
+	 * file loaded several times is listed with the scripts of one instance.
+	 */
+	get_files: {
+		params: Empty;
+		result: {
+			patch: { title: string; path: string | null; unsaved: boolean };
+			patchers: PatcherFile[];
+			scripts: ScriptBox[];
+		};
+	};
+	/** Asks Max to open a patcher file. The window shows up later: list_patches then has it. */
+	open_patch: { params: { path: string }; result: Nothing };
+	/**
+	 * Asks Max to write the target patch to its file `path`. Refused for a patch that was never saved.
+	 * `asked` is false when it has no unsaved edits: the file, perhaps changed on disk, is left alone, and the caller has no write to wait for.
+	 */
+	save_patch: { params: Empty; result: { path: string; asked: boolean } };
+	/**
+	 * Asks Max to close the target patch, to open it again from its file `path`:
+	 * refused when that would lose something (edits not saved in the patch or in
+	 * a file inside it, a patch without a file) or close the bridge. Once it has
+	 * closed, list_patches no longer has it.
+	 */
+	close_patch: { params: Empty; result: { path: string } };
+	/** The node.script boxes of these scripts in the target patch, at any depth and in every instance: how many, and how many have a running process. */
+	get_running: { params: { scripts: ScriptRef[] }; result: { boxes: number; running: number } };
+	/**
+	 * Tells every box of these scripts, found as in get_running: `stop` and
+	 * `start` go to node.script, `compile` to the others. `boxes` is how many
+	 * were told. A process stops and starts later: get_running then shows it.
+	 */
+	control_script: {
+		params: { scripts: ScriptRef[]; action: "stop" | "start" | "compile" };
+		result: { boxes: number };
+	};
 	/** Go into the subpatcher box `id` of the current level. */
 	open_subpatcher: { params: { id: string }; result: Snapshot };
 	/** Go up one level. */

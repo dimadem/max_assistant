@@ -46,12 +46,12 @@ before it and writes `.bridge.json`. A bridge embedded in another patch (with
 the `http` argument) therefore takes over when that patch is opened. The Extras
 patcher does not take back by itself: close and reopen it.
 
-Nothing is saved to disk and nothing polls: commands are request/response
-messages, and the patch is read live (`Patcher.apply` + `Maxobj.patchcords`).
-Every command is answered at once: the HTTP server of `[v8]` drops a request
-that is not answered in the turn that read it (Max 9.2), so what takes time —
-a measurement, waiting for audio to switch — is two commands, and the MCP
-server waits in between.
+Nothing is saved to disk unless `save_patch` is called, and the bridge never
+polls: commands are request/response messages, and the patch is read live
+(`Patcher.apply` + `Maxobj.patchcords`). Every command is answered at once: the
+HTTP server of `[v8]` drops a request that is not answered in the turn that
+read it (Max 9.2), so what takes time — a measurement, audio switching, a patch
+opening — is several commands, and the MCP server waits in between.
 
 ### Which patch gets edited
 
@@ -64,14 +64,17 @@ server waits in between.
   every bridge registers its host with the others.
   The agent chooses a patch with `list_patches` and `select_patch`: a title
   locks the target, so focusing other windows doesn't change it; `null`
-  follows focus again.
-  The list is what the bridge saw the last time a patcher window of Max was in
-  front, plus the patch it opened itself: `max.frontpatcher` is null while
-  Max is in the background, and Max's window list can only be walked from a
-  window to the back. A patch opened in the meantime is listed once Max has
-  been in front; an empty patch closed in the meantime stays listed until then.
-  For the same reason the bridge knows no patch at all after Max starts or
-  the script reloads, until a patcher window of Max has been in front once.
+  follows focus again. `open_patch` opens a file and locks the target to it;
+  it is also the way to choose between two patches of the same title.
+  With Max in front the list is complete. In the background `max.frontpatcher`
+  is null, and Max's window list can only be walked from a window to the back,
+  so the bridge starts from its own window: it adds the patches found behind
+  it — one that Max opened in the background is there — to those it knew from
+  before that are still open, and the patch it opened itself. What is not
+  covered until Max has been in front: a patch opened meanwhile in front of
+  the bridge's window is missing, and an empty patch closed there stays listed.
+  After Max starts or the script reloads the bridge follows no patch until a
+  patcher window of Max has been in front once or a patch was chosen.
 - Bridge embedded in your patch — `[max_assistant.bridge http]` typed
   into it, or the Extras patcher loaded in a `bpatcher`: that patch. The box
   hosting the bridge is hidden from the agent and can't be deleted or
@@ -94,6 +97,11 @@ once instead of landing on the wrong level.
 - **Live patch context** — objects, stable ids (`varname` or `obj-<n>`),
   connections; no auto-save.
 - **Choosing the patch** — `list_patches`, `select_patch`.
+- **Project files** — `get_project_files` says where the patch, its
+  abstractions and its scripts are on disk, so the agent edits them with its
+  own file tools; `open_patch`, `save_patch`, `reload_patch` and
+  `restart_script` do the part only the running Max can do. See
+  [Files](#files).
 - **Subpatchers** — `open_subpatcher` / `close_subpatcher`; all tools then
   read and edit that level. A subpatcher is created like any object
   (`p name`); `inlet` / `outlet` objects inside become its ports.
@@ -104,8 +112,9 @@ once instead of landing on the wrong level.
   ships with Max (concepts and idioms, not just single objects).
 - **Message & comment boxes** — content with commas (`1 10, 0 500`) is set
   via `set` with `,`/`;` as separate atoms (verified in Max 9.2). `boxtext`
-  is empty for message boxes, so the bridge remembers the text it wrote;
-  hand-typed message boxes show an empty `text`.
+  is empty for message boxes, so the bridge remembers the text it wrote (until
+  a `reload_patch`: the file may say something else); hand-typed message boxes
+  show an empty `text`.
 - **Patch editing** — `create_object`, `create_patch_fragment` (many objects
   + cords in one call, auto-layout), `connect_objects`, `delete_object`.
 - **Port hints** — when Max refuses a patchcord, the error carries the
@@ -237,9 +246,9 @@ and validated by `mcpb pack` only.
 
 - `javascript/max_assistant.bridge.js` — reloaded by `[v8]` (`autowatch: 1`)
   when `bun run build:bridge` rewrites it. The reloaded script has forgotten
-  the target, the location and the ids, and knows no patch until a patcher
-  window of Max has been in front. It starts a new HTTP server and writes a
-  new token to `.bridge.json`.
+  the target, the location and the ids, and follows no patch until a patcher
+  window of Max has been in front or a patch was chosen. It starts a new HTTP
+  server and writes a new token to `.bridge.json`.
 - `patchers/max_assistant.bridge.maxpat` — Max reloads the open instances
   when the file is saved. Do not save it while Max has a window the bridge
   made itself (the "assistant work" patcher) open: Max 9.2.1 crashed once
@@ -262,6 +271,7 @@ src/                    by where the code runs
     bridge-client.ts    calls the bridge (.bridge.json)
     fake-bridge.ts      test-only: the bridge endpoint with canned answers, for the tests
     patch-view.ts       the patch as the model sees it; warnings: feedback loops, jbogus objects
+    project-files.ts    Max paths ↔ POSIX, the .maxproj around a patch, the file a script box runs
     max-docs.ts         Max.app doc paths: refpages, help patches, User Guide db
     object-index.ts     search index over *.maxref.xml
     guide.ts            User Guide search/read (node:sqlite, FTS4)
@@ -269,6 +279,7 @@ src/                    by where the code runs
       tool.ts           annotation hints, results (`json`, `fail`)
       reading.ts        get_patch_context, get_object_connections
       navigation.ts     list_patches, select_patch, open / close_subpatcher
+      files.ts          get_project_files, open / save / reload_patch, restart_script
       docs.ts           search_objects, get_object_docs / _help, search_guide, read_guide
       editing.ts        create / connect / disconnect / delete: box specs, refused objects
                         (they run code), auto-layout, fragment answer, port hints
@@ -283,14 +294,18 @@ src/                    by where the code runs
     http.ts             HTTP transport: server, token, .bridge.json
     host.ts             where the [v8] sits: embedded / standalone, the hosting box, the bridge hosts
     entry.ts            a remembered patcher window and whether it is still open
+    open-patches.ts     which of two remembered patches is which; the list read in parts
     shared.ts           the Global all bridges share
-    target.ts           the patch to edit: focus tracking, lock, the patch the bridge opens
+    target.ts           the patch to edit: focus tracking, lock, the patch the bridge opens, closing
     location.ts         the level inside the target (subpatchers)
     ids.ts              stable `obj-<n>` ids
     box.ts              a box's identity and rectangle
     snapshot.ts         live patch → PatchContext, id → object
     mutations.ts        create / connect / disconnect / delete / fragment
     navigation.ts       get_context, list_patches, select_patch, open / close_subpatcher
+    contents.ts         the patcher files and script boxes of a patch, what is unsaved
+    files.ts            get_files, open / save / close_patch
+    scripts.ts          get_running, control_script
     taps.ts             the objects the abstraction wires to the [v8]
     console.ts          Max console: the `console_line` messages, get_console
     console-log.ts      the console log: numbering, errors, cursor
@@ -333,9 +348,14 @@ and a hint for the model. `MAX_BRIDGE_INFO` names the bridge file to read
 | Tool | Hints | Purpose |
 | ---- | ----- | ------- |
 | `get_patch_context` | read-only | live patch: `patch`, `path` (subpatchers entered), objects (id, maxclass, text, rect [x,y,w,h], inlets, outlets, `subpatcher: true` for a `[p name]` box), connections `{from, outlet, to, inlet}` by id, warnings |
-| `list_patches` | read-only | open patches `{title, target}`; `target` marks the one being edited |
+| `list_patches` | read-only | open patches `{title, path, target}`; `path` is the file (`null`: never saved), `target` marks the one being edited |
 | `select_patch(title)` | write | lock edits to the patch with this title; `null` follows the focused window again |
 | `open_subpatcher(id)` / `close_subpatcher` | write | go into a `[p name]` box / up one level; answers with that level |
+| `get_project_files` | read-only | `patch {title, path, unsaved}`, `project` (the `.maxproj` or `null`), `abstractions [{path, unsaved}]`, `scripts [{object, file, path, patcher, running}]`: files on disk, see [Files](#files) |
+| `open_patch(path)` | write | open a `.maxpat` in Max and lock edits to it (`already_open`: only chosen). Starts the patch |
+| `save_patch` | destructive | overwrite the patch's file with what Max has. Answers `{path, saved}`: `true` once the file has changed, `false` when Max had no unsaved edits and the file was left alone |
+| `reload_patch` | destructive | close the patch and open it from its file; refused with unsaved edits in Max |
+| `restart_script(path)` | destructive | node.script: stop and start its process; js, v8, jsui, v8ui: recompile. Answers `{path, boxes, running}` |
 | `get_object_connections(id)` | read-only | inputs/outputs of one object |
 | `get_console(after?, errors_only?)` | read-only | Max console lines `{seq, kind: error \| message, source, text}` + `next`, the cursor to pass as `after`. Nothing a `[v8]` prints |
 | `measure_audio(seconds?)` | read-only | meter channels 1 and 2 of the audio output for `seconds` (0.2–5, default 1): `dsp`, `seconds`, per channel `{channel, peak, rms, peak_dbfs, rms_dbfs}`, `findings` |
@@ -357,6 +377,61 @@ the cord. When a cord is refused and both objects exist, the error of
 `connect_objects` / `create_patch_fragment` carries `ports`: `outlets` of the
 source class and `inlets` of the destination class (`id`, `type`, `digest`
 from the reference page) and a `note` that these are the documented defaults.
+
+### Files
+
+The agent edits the code of a project — `.js`, `.mjs`, and `.maxpat` files too
+— with its own file tools. The server adds what those cannot do: say which
+files the open patch consists of, and make the running Max take a change.
+
+`get_project_files` goes through the whole patch from its top level. A patcher
+with a file of its own (abstraction, bpatcher, poly~) is listed once however
+often it is loaded; a `[p name]` belongs to the file around it. `scripts` are
+the boxes that run a file: js, v8 and node.script (first argument), jsui and
+v8ui (attribute `filename`); the codebox objects and `jstrigger` have none.
+Max does not say which file a box has loaded, so the server looks where Max
+documents that it looks: the folder of the patch, the folder of the patcher
+file the box is in, the project (the nearest `.maxproj` up the folders and the
+files it lists), and last where the bridge itself finds the name on the search
+path. `path` is `null` when that gives no file. Files inside Max.app are left
+out.
+
+- **Unsaved edits win.** `reload_patch` is refused while Max has edits that are
+  not in the file, in the patch or in any patcher file inside it, and the bridge
+  checks that in the same turn in which it closes the patch. It takes anything
+  but a clear "not modified" from Max as unsaved. What the agent itself builds
+  counts: the bridge marks the patch as modified after each of its edits, so
+  Max also asks before the user closes the window.
+- **`save_patch` overwrites**, but only when Max has unsaved edits of the
+  patch itself: without them the file is not touched, so a change made on disk
+  stays. With them it cannot tell that the file was changed on disk after Max
+  opened it. It saves the patch, not the abstractions inside it, and not a
+  patch that never had a file: Max would open a dialog.
+- **`reload_patch` restarts the whole patch**, and leaves the target locked to
+  it, at the top level, with new ids. It is refused when the bridge lives in
+  that patch. When the patch closed and did not open again, the error names the
+  file.
+- **`restart_script`** starts node.script with the arguments in the box's
+  `args` attribute; those a patch sends itself (`script start …`) are unknown to
+  the bridge. Every box that runs the file is restarted, in every instance of an
+  abstraction, except that only one instance of a poly~ is seen. A module that a
+  script imports is not a script box: restart the script that imports it.
+- With a bridge embedded in the patch only `get_project_files`, `save_patch` and
+  `restart_script` work.
+
+Bridge v39 has **not been loaded in a live Max yet**. Seen in Max 9.2.2 before
+it was written: `Patcher.filepath`, `; max openfile`, `write` without a dialog
+for a patch that has a file, and finding a window opened in the background from
+the bridge's own. Taken from the documentation only:
+
+- `Wind.dirty`, which the refusal to lose edits and the choice to save rest on,
+  and the `dirty` message that marks the agent's edits;
+- `wclose` for a whole patch, whether it frees a patch opened with `openfile`,
+  and what the bridge can still answer while Max shows a dialog;
+- `script stop` / `script start` and the attributes `running` and `args` of
+  node.script; `compile` of js, v8, jsui and v8ui; the attribute `filename`.
+
+Try `reload_patch` and `save_patch` on a copy of a patch first.
 
 ### Console
 
@@ -441,6 +516,12 @@ This is a check on the class name of a new box, nothing more. Not covered:
   does not ship) is created like any other object, whatever it contains.
 - **Code objects already in the patch** can be connected to and sent
   messages.
+- **Files.** `open_patch` opens any `.maxpat` on the disk, and with it runs
+  whatever it contains; `reload_patch` and `restart_script` run what is in the
+  files now. What may be written into them is up to the agent's own file tools
+  and their permissions. The tools' descriptions ask the agent to tell the user
+  before it interrupts a running patch; nothing enforces that.
+- **`save_patch` keeps no copy** of the file it overwrites.
 - **`jweb`** (JavaScript in a web page, not in Max) and the expression
   languages (`expr`, `gen`, shaders) are allowed.
 - The bridge itself accepts any command from a local process that can read
