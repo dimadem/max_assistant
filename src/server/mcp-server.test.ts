@@ -4,7 +4,7 @@
  */
 
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Box, PatchContext } from "../shared/patch.ts";
@@ -110,14 +110,13 @@ function answer(cmd: Command): object {
 			return { ok: true, id: "new", maxclass: "newobj", context };
 	}
 }
-const bridge = serveFakeBridge((body) => {
+const infoPath = join(mkdtempSync(join(tmpdir(), "mcp-")), ".bridge.json");
+const bridge = serveFakeBridge(infoPath, (body) => {
 	const cmd: Command = JSON.parse(body);
 	seen.push(cmd);
 	seenAt.push(Date.now());
 	return answer(cmd);
 });
-const infoPath = join(mkdtempSync(join(tmpdir(), "mcp-")), ".bridge.json");
-writeFileSync(infoPath, JSON.stringify(bridge.info));
 
 const server = Bun.spawn(["bun", join(import.meta.dir, "mcp-server.ts")], {
 	stdin: "pipe",

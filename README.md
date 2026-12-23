@@ -33,7 +33,7 @@ any MCP client. The rules for using the tools are sent as MCP server
         │ stdio (MCP)
         ▼
  code/mcp-server.js
-        │ HTTP 127.0.0.1 (.bridge.json: port + token)
+        │ HTTP 127.0.0.1 (.bridge.json: port + version; .bridge-token)
         ▼
  [max_assistant.bridge http standalone]   (Extras > Max Assistant Bridge)
         │
@@ -156,12 +156,21 @@ rest is not for Max.
 In Max, open **Extras > Max Assistant Bridge** and keep it open. Click the
 patch you want edited, then ask your agent.
 
-The bridge writes its port and token to `.bridge.json` in the package folder;
+The bridge writes its port and version to `.bridge.json` in the package folder;
 the server reads the file named by `MAX_BRIDGE_INFO`, or `../.bridge.json` next
 to `code/` when the variable is not set. The Claude Desktop extension and the
 Claude Code plugin both set it to
 `~/Documents/Max 9/Packages/max_assistant/.bridge.json`, so they need the
 package installed there (`bun run link:max`).
+
+The token every command carries is in `.bridge-token` in the same folder. The
+server makes it at the first command (Max's `[v8]` has no secure random
+numbers); the bridge only reads it.
+
+The server sends commands only to a bridge of its own version; otherwise the
+error says which of the two is older. Older bridge: update the package, then
+close and open **Extras > Max Assistant Bridge**. Older server: update it and
+restart the session of the MCP client.
 
 ### Claude Code
 
@@ -253,7 +262,10 @@ and validated by `mcpb pack` only.
   when `bun run build:bridge` rewrites it. The reloaded script has forgotten
   the target, the location and the ids, and follows no patch until a patcher
   window of Max has been in front or a patch was chosen. It starts a new HTTP
-  server and writes a new token to `.bridge.json`.
+  server and writes `.bridge.json` again; the token stays the same. After a
+  change of `BRIDGE_VERSION` (`src/shared/bridge-contract.ts`; raise it when the
+  contract changes) the running MCP servers refuse to talk to it until they are
+  restarted.
 - `patchers/max_assistant.bridge.maxpat` — Max reloads the open instances
   when the file is saved. Do not save it while Max has a window the bridge
   made itself (the "assistant work" patcher) open: Max 9.2.1 crashed once
@@ -273,7 +285,8 @@ src/                    by where the code runs
     instructions.ts     the server `instructions`: rules for using the tools
     resources.ts        max://patch/current, max://object/{name}
     prompts.ts          build_patch, explain_patch, debug_patch
-    bridge-client.ts    calls the bridge (.bridge.json)
+    bridge-client.ts    calls the bridge (.bridge.json), if it is of the same version
+    bridge-token.ts     the token: makes .bridge-token, or reads it
     fake-bridge.ts      test-only: the bridge endpoint with canned answers, for the tests
     patch-view.ts       the patch as the model sees it; warnings: feedback loops, jbogus objects
     project-files.ts    Max paths ↔ POSIX, the .maxproj around a patch, the file a script box runs
@@ -296,7 +309,7 @@ src/                    by where the code runs
     commands.ts         the command table, typed by the contract; `execute`
     handler.ts          handler and outcome types
     request.ts          HTTP request check, command JSON → type + params
-    http.ts             HTTP transport: server, token, .bridge.json
+    http.ts             HTTP transport: server, .bridge.json, reading .bridge-token
     host.ts             where the [v8] sits: embedded / standalone, the hosting box, the bridge hosts
     entry.ts            reading a patch, telling patches apart, whether one is still open
     shared.ts           the Global all bridges share
@@ -331,7 +344,8 @@ manifest.json           MCP Bundle manifest (Claude Desktop extension)
 skills/max-patching/    the plugin's skill: setup and troubleshooting
 reference/              local copies of the Max PDFs (gitignored)
 .mcp.json               project MCP config for Claude Code
-.bridge.json            runtime: bridge port + token (gitignored)
+.bridge.json            runtime: bridge port + version (gitignored)
+.bridge-token           runtime: the token, made by the MCP server (gitignored)
 ```
 
 `code/mcp-server.js` and `javascript/max_assistant.bridge.js` are build
@@ -543,8 +557,12 @@ This is a check on the class name of a new box, nothing more. Not covered:
 - **`save_patch` keeps no copy** of the file it overwrites.
 - **`jweb`** (JavaScript in a web page, not in Max) and the expression
   languages (`expr`, `gen`, shaders) are allowed.
-- The bridge itself accepts any command from a local process that can read
-  `.bridge.json`; the refusal lives in the MCP server.
+- **The bridge itself** accepts any command that comes with the token; the
+  refusal lives in the MCP server. The token is in `.bridge-token`, which only
+  its owner can read (mode 600): it keeps out other users of the computer and
+  web pages, but not the programs you run — whatever can read your files can
+  control the bridge. On Windows mode 600 has no effect: there the access rights
+  of the folder decide who can read the file.
 
 ### Resources and prompts
 
@@ -569,8 +587,8 @@ This is a check on the class name of a new box, nothing more. Not covered:
   and no `types`, so the DOM, Node and Bun do not exist there and Max's
   globals (`File`, `post`, `max`…) do. The bridge's tests run under Bun and
   are checked by the root `tsconfig.json`, with the modules they import —
-  those that do not touch Max. `target.test.ts` runs the others in a fake Max.
-  `bun run typecheck` runs both.
+  those that do not touch Max. `target.test.ts` and `http.test.ts` run the
+  others in a fake Max. `bun run typecheck` runs both.
 - **The bridge is compiled against the contract**: its command table
   (`src/bridge/commands.ts`) is typed by `BridgeCommands`, so a command, a
   param or a result the contract changes fails `tsc` until the bridge follows.

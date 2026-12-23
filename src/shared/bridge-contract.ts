@@ -9,9 +9,16 @@
 
 import type { Connection, PatchContext } from "./patch.ts";
 
+/**
+ * Version of the bridge and of this contract. The bridge writes it to
+ * .bridge.json; the server sends nothing to a bridge of another version.
+ */
+export const BRIDGE_VERSION = 41;
+
+/** What the bridge writes to .bridge.json. */
 export interface BridgeInfo {
 	port: number;
-	token: string;
+	version: number;
 }
 
 export type Atom = string | number;

@@ -152,7 +152,8 @@ function answer(cmd: Command): object {
 	}
 }
 
-const bridge = serveFakeBridge((body) => {
+const info = file(".bridge.json");
+const bridge = serveFakeBridge(info, (body) => {
 	const cmd: Command = JSON.parse(body);
 	if (hanging) return new Promise<object>(() => {});
 	for (const event of late) if (--event.answers < 0) event.effect();
@@ -161,8 +162,6 @@ const bridge = serveFakeBridge((body) => {
 	if (cmd.type === "compile_script") compiled.push(cmd.path);
 	return answer(cmd);
 });
-const info = file(".bridge.json");
-writeFileSync(info, JSON.stringify(bridge.info));
 
 beforeEach(() => {
 	max = start();

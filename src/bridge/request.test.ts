@@ -7,11 +7,18 @@ test("only POST /command is served", () => {
 	expect(refusal("POST", "/command?x=1", "t", "t")).toEqual({ status: 404, error: "not found" });
 });
 
-test("the token must be the one in .bridge.json", () => {
+test("the token must be the one in .bridge-token", () => {
 	expect(refusal("POST", "/command", "other", "t")).toEqual({ status: 403, error: "bad token" });
 	expect(refusal("POST", "/command", undefined, "t")).toEqual({ status: 403, error: "bad token" });
 	expect(refusal("POST", "/command", ["t"], "t")).toEqual({ status: 403, error: "bad token" });
 	expect(refusal("POST", "/command", "t", "t")).toBeNull();
+});
+
+test("without a token of its own the bridge lets nobody in", () => {
+	for (const none of [null, ""]) {
+		expect(refusal("POST", "/command", none, none)?.status).toBe(403);
+		expect(refusal("POST", "/command", undefined, none)?.status).toBe(403);
+	}
 });
 
 test("a wrong path is reported before a wrong token", () => {

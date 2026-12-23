@@ -27,20 +27,19 @@
  * no outlet.
  */
 
+import { BRIDGE_VERSION } from "../shared/bridge-contract.ts";
 import { audio_dsp, audio_peak, audio_rms, audio_sr, loadbang } from "./audio.ts";
 import { console_error_type, console_line } from "./console.ts";
 import { leaveHosts } from "./host.ts";
 import { startHttp, stopOwnHttp } from "./http.ts";
 import { stopTracking, trackFocus } from "./target.ts";
 
-const VERSION = "v40";
-
 // The [v8] object is the global object of its script (`this` in the global
 // code of a plain script; a bundle has no such `this`).
 globalThis.autowatch = 1;
 globalThis.inlets = 1;
 globalThis.outlets = 0;
-post(`max_assistant.bridge ${VERSION} loaded\n`);
+post(`max_assistant.bridge v${BRIDGE_VERSION} loaded\n`);
 
 trackFocus();
 loadbang();

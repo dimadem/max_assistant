@@ -39,6 +39,7 @@ reference/
 # Finder (MacOS) folder config
 .DS_Store
 .bridge.json
+.bridge-token
 
 # Loop / agent scratch state (not part of the repo)
 .agents

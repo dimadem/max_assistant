@@ -120,6 +120,8 @@ declare class File {
 	readonly foldername: string;
 	/** The end of the file, in bytes */
 	eof: number;
+	/** At most `count` characters from the current position. The reference has no `null`; an empty file was not tried. */
+	readstring(count: number): string | null;
 	writestring(text: string): void;
 	close(): void;
 }

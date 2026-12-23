@@ -10,14 +10,15 @@ export type Params = BridgeCommands[BridgeCommand]["params"];
 
 type Parsed = { ok: true; type: string; params: Params } | BridgeFailure;
 
-/** Why an HTTP request is not a command for this bridge, or `null` when it is one: POST /command with the token. */
+/** Why an HTTP request is not a command for this bridge, or `null` when it is one: POST /command with the token. No `token` (`null` or ""): nobody is let in. */
 export function refusal(
 	method: string,
 	url: string,
 	sentToken: unknown,
-	token: string,
+	token: string | null,
 ): { status: number; error: string } | null {
 	if (method !== "POST" || url !== "/command") return { status: 404, error: "not found" };
+	if (!token) return { status: 403, error: "no .bridge-token in the package folder: the MCP server makes it" };
 	if (sentToken !== token) return { status: 403, error: "bad token" };
 	return null;
 }
