@@ -1,11 +1,12 @@
 /**
- * Where the files of a Max project are on disk: Max's paths and POSIX paths,
- * the project file around a patch, and the file a script box runs.
+ * Where the files of a Max project are on disk: Max's paths and those of the
+ * system, the project file around a patch, and the file a script box runs.
  */
 
-import { readdirSync, readFileSync, realpathSync, type Stats, statSync } from "node:fs";
-import { dirname, extname, isAbsolute, join, relative } from "node:path";
+import { readFileSync, type Stats, statSync } from "node:fs";
+import { dirname, extname, isAbsolute, join } from "node:path";
 import type { BridgeCommands, ScriptBox } from "../shared/bridge-contract.ts";
+import { fromMaxPath, isInApp, namesIn, toMaxPath } from "./max-paths.ts";
 
 /** Where macOS mounts volumes; the one it started from is a link to "/" there. */
 export const VOLUMES = "/Volumes";
@@ -23,44 +24,29 @@ export const isFile = (path: string): boolean => stat(path)?.isFile() ?? false;
 /** When the file was last written (ms), `null` when there is none. */
 export const modifiedAt = (path: string): number | null => stat(path)?.mtimeMs ?? null;
 
+// As bigint: a Windows file id does not fit a number, and two files would look the same.
+function identity(path: string): string | null {
+	try {
+		const { dev, ino } = statSync(path, { bigint: true });
+		return `${dev}:${ino}`;
+	} catch {
+		return null;
+	}
+}
+
 /** Two paths of one file: links, letter case and Unicode forms aside. */
 export function sameFile(a: string, b: string): boolean {
-	const [one, other] = [stat(a), stat(b)];
-	return !!one && !!other && one.dev === other.dev && one.ino === other.ino;
+	const one = identity(a);
+	return one !== null && one === identity(b);
 }
 
-export const isInMaxApp = (path: string): boolean => path.includes("/Max.app/Contents/");
+export const isInMaxApp = (path: string): boolean => isInApp(path, process.platform);
 
-function isBootVolume(volume: string, volumes: string): boolean {
-	try {
-		return realpathSync(join(volumes, volume)) === "/";
-	} catch {
-		return false;
-	}
-}
+/** Max's path → the path on disk; `volumes` is `VOLUMES` (macOS). */
+export const posixPath = (path: string, volumes: string): string => fromMaxPath(path, volumes, process.platform);
 
-/** `Macintosh HD:/Users/x` → `/Users/x`, `Disk:/x` → `/Volumes/Disk/x`; a path without a volume stays as it is. */
-export function posixPath(path: string, volumes: string): string {
-	const [, volume, rest] = /^([^/:]+):(\/.*)$/.exec(path) ?? [];
-	if (!volume || !rest) return path;
-	return isBootVolume(volume, volumes) ? rest : join(volumes, volume, rest);
-}
-
-/** The way back, to the `Drive:/path/to/file` Max documents for absolute paths. */
-export function maxPath(path: string, volumes: string): string {
-	const [volume, ...rest] = relative(volumes, path).split("/");
-	if (volume && volume !== ".." && !isBootVolume(volume, volumes)) return `${volume}:/${rest.join("/")}`;
-	const boot = namesIn(volumes).find((name) => isBootVolume(name, volumes));
-	return boot ? `${boot}:${path}` : path;
-}
-
-function namesIn(folder: string): string[] {
-	try {
-		return readdirSync(folder).sort();
-	} catch {
-		return [];
-	}
-}
+/** The way back. */
+export const maxPath = (path: string, volumes: string): string => toMaxPath(path, volumes, process.platform);
 
 /** The .maxproj of the project a file belongs to: in the nearest folder up that has one. */
 export function findProject(file: string): string | null {

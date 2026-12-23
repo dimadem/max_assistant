@@ -138,8 +138,23 @@ another object.
 
 ## Installation
 
-Requires macOS, Max 9.2+ and [Bun](https://bun.sh) (build and scripts). The
-MCP server itself runs under Node 22.13+ or Bun.
+Requires Max 9.2+ on macOS; for Windows see [Windows](#windows).
+
+**From the archive.** Take `max_assistant-<version>.zip` from the repository's
+[Releases](https://github.com/dimadem/max_assistant/releases) and unpack it into
+Max's Packages folder, so that `~/Documents/Max 9/Packages/max_assistant` holds
+`package-info.json`:
+
+```bash
+unzip max_assistant-<version>.zip -d ~/"Documents/Max 9/Packages"
+```
+
+Restart Max: packages are loaded at launch. Nothing else has to be installed:
+the MCP server runs under the Node that is inside Max (22.18 in Max 9.2.2), or
+any other from 22.13 on. To update, put the new folder in place of the old one,
+then restart Max and the MCP client.
+
+**From source.** Needs [Bun](https://bun.sh):
 
 ```bash
 bun install
@@ -147,9 +162,8 @@ bun run build                 # build:bridge + build:mcp
 bun run link:max              # symlink this repo into ~/Documents/Max 9/Packages
 ```
 
-Restart Max: packages are loaded at launch. The repository *is* the package —
-Max uses `extras/`, `patchers/`, `javascript/` and `package-info.json`; the
-rest is not for Max.
+Restart Max. The repository *is* the package — Max uses `extras/`, `patchers/`,
+`javascript/` and `package-info.json`; the rest is not for Max.
 
 ## Usage
 
@@ -161,7 +175,10 @@ the server reads the file named by `MAX_BRIDGE_INFO`, or `../.bridge.json` next
 to `code/` when the variable is not set. The Claude Desktop extension and the
 Claude Code plugin both set it to
 `~/Documents/Max 9/Packages/max_assistant/.bridge.json`, so they need the
-package installed there (`bun run link:max`).
+package installed there.
+
+The commands below start the server with the Node inside Max. They hold for both
+ways of installing; with a Node 22.13+ of your own, `node` will do in its place.
 
 The token every command carries is in `.bridge-token` in the same folder. The
 server makes it at the first command (Max's `[v8]` has no secure random
@@ -175,7 +192,7 @@ restart the session of the MCP client.
 ### Claude Code
 
 **As a plugin.** The repository is a plugin
-(`.claude-plugin/plugin.json`: the MCP server, started with `bun`, and the
+(`.claude-plugin/plugin.json`: the MCP server, started with `node`, and the
 `max-patching` skill, which covers setup and "bridge is not running") and its
 own marketplace (`.claude-plugin/marketplace.json`):
 
@@ -188,22 +205,25 @@ claude plugin install max-assistant@max-assistant
 Inside a session the same commands are `/plugin marketplace add …` and
 `/plugin install …` (see
 [Install and manage plugins](https://code.claude.com/docs/en/discover-plugins)).
-Not verified yet in a live Claude Code session.
+Not verified yet in a live Claude Code session. The plugin needs a Node 22.13+
+of your own on `PATH`; without one, add the server by hand.
 
 **By hand:**
 
 ```bash
-claude mcp add max-msp -- node /path/to/max_assistant/code/mcp-server.js
+claude mcp add --scope user max-msp -- \
+  "/Applications/Max.app/Contents/Resources/C74/packages/Node for Max/source/bin/osx/node/node" \
+  "$HOME/Documents/Max 9/Packages/max_assistant/code/mcp-server.js"
 ```
 
 ### Codex
 
-`~/.codex/config.toml` (checked with Codex 0.179):
+`~/.codex/config.toml` (checked with Codex 0.179; write your home folder out):
 
 ```toml
 [mcp_servers.max-msp]
-command = "node"
-args = ["/path/to/max_assistant/code/mcp-server.js"]
+command = "/Applications/Max.app/Contents/Resources/C74/packages/Node for Max/source/bin/osx/node/node"
+args = ["/Users/you/Documents/Max 9/Packages/max_assistant/code/mcp-server.js"]
 default_tools_approval_mode = "approve"
 ```
 
@@ -212,21 +232,24 @@ every tool of this server without asking.
 
 ### Claude Desktop
 
-**As an extension.** `bun run build:mcpb` writes
-`dist/max_assistant-<version>.mcpb` (an MCP Bundle: `manifest.json` + the
-built server, run by Claude Desktop with Node). Install it in Claude Desktop:
-Settings > Extensions > Advanced settings > Install Extension…
+**As an extension.** Take `max_assistant-<version>.mcpb` from
+[Releases](https://github.com/dimadem/max_assistant/releases), or build it with
+`bun run build:mcpb` (an MCP Bundle: `manifest.json` + the built server, run by
+Claude Desktop with Node). Install it in Claude Desktop: Settings > Extensions >
+Advanced settings > Install Extension… Its setting **Allow project scripts** is
+the server's `MAX_ALLOW_SCRIPTS`, off by default. The extension is the server
+only: the package has to be in Max as well.
 
 **By hand** —
-`~/Library/Application Support/Claude/claude_desktop_config.json` (`node` or
-`bun`; use an absolute path, Desktop doesn't inherit your shell PATH):
+`~/Library/Application Support/Claude/claude_desktop_config.json` (absolute
+paths: Desktop doesn't inherit your shell PATH):
 
 ```json
 {
   "mcpServers": {
     "max-msp": {
-      "command": "/absolute/path/to/node",
-      "args": ["/path/to/max_assistant/code/mcp-server.js"]
+      "command": "/Applications/Max.app/Contents/Resources/C74/packages/Node for Max/source/bin/osx/node/node",
+      "args": ["/Users/you/Documents/Max 9/Packages/max_assistant/code/mcp-server.js"]
     }
   }
 }
@@ -234,6 +257,25 @@ Settings > Extensions > Advanced settings > Install Extension…
 
 Not verified yet: installing the `.mcpb` in Claude Desktop. The bundle is built
 and validated by `mcpb pack` only.
+
+### Windows
+
+**Not tested on Windows**: neither the bridge nor the server was ever run there.
+The server looks where Max's User Guide says things are:
+
+- the `Max 9` folder of the user, `%HOMEDRIVE%%HOMEPATH%\Documents\Max 9` (the
+  package goes into its `Packages`), and that of all users,
+  `%HOMEDRIVE%\ProgramData\Max 9`;
+- Max's own files in the `resources` folder next to `Max.exe`, in
+  `\Program Files\Cycling '74\Max 9`. The guide does not say on which drive —
+  taken to be the one of the home folder — nor what is inside `resources`: taken
+  to be what is there on macOS. If that is wrong, or Max is installed elsewhere,
+  the documentation tools find nothing.
+
+The guide does not say where the Node inside Max is: use a Node 22.13+ of your
+own. The Claude Code plugin finds the bridge through `HOME`, which Windows
+itself does not set: add the server by hand, with the path of
+`code\mcp-server.js` in the package folder.
 
 ## Scripts
 
@@ -243,17 +285,38 @@ and validated by `mcpb pack` only.
 | `bun run build:bridge`  | `src/bridge/bridge.ts` → `javascript/max_assistant.bridge.js` (IIFE for `[v8]`) |
 | `bun run build:mcp`     | `src/server/mcp-server.ts` → `code/mcp-server.js` (node)    |
 | `bun run build:mcpb`    | `build:mcp`, then `dist/max_assistant-<version>.mcpb`       |
-| `bun run link:max`      | symlink the repo into `~/Documents/Max 9/Packages`          |
+| `bun run build:package` | `build`, then `dist/max_assistant-<version>.zip`: the Max package without the sources (needs `zip`) |
+| `bun run link:max`      | symlink the repo into `~/Documents/Max 9/Packages` (Windows: a junction) |
 | `bun run mcp`           | start the MCP server (normally spawned by the MCP client)   |
 | `bun run audit`         | typecheck (both configurations) + biome check + knip + `bun outdated` |
+
+Both archives carry `LICENSE` and `THIRD_PARTY_LICENSES.txt`, the license texts
+of the libraries inlined in the server, collected from `node_modules`. The MCP
+SDK has libraries inlined itself (ajv and others) without their texts: that is
+why `ajv`, `ajv-formats` and `content-type` are devDependencies. The build stops
+when a text is missing, or when the versions in `package-info.json`,
+`manifest.json` and `.claude-plugin/plugin.json` differ.
+
+### CI and releases
+
+`.github/workflows/ci.yml` runs on every push and pull request: typecheck, biome,
+tests, knip, then a build that must give the committed `code/` and `javascript/`,
+and both archives. It runs without Max: tests that read its reference pages are
+skipped. The Bun version is `packageManager` in `package.json`; build with the
+same one, another may write other files.
+
+`.github/workflows/release.yml` runs on a tag `v<version>`: the same checks, then
+a GitHub Release with the `.zip` and the `.mcpb`. A tag that does not name the
+version of `package-info.json` is refused.
 
 ## Tech Stack
 
 - **Tooling**: Bun (build, tests, scripts)
 - **Runtime**: the MCP server is plain Node code (`node:sqlite`, Node 22.13+)
   and runs under `node` or `bun`; the bridge is a script for Max's `[v8]`
-- **Packaging**: MCP Bundle for Claude Desktop (`manifest.json`,
-  `@anthropic-ai/mcpb`), Claude Code plugin (`.claude-plugin/`, `skills/`)
+- **Packaging**: Max package as a zip, MCP Bundle for Claude Desktop
+  (`manifest.json`, `@anthropic-ai/mcpb`), Claude Code plugin
+  (`.claude-plugin/`, `skills/`)
 - **MCP**: `@modelcontextprotocol/server` v2 + `zod` v4
 
 ## Hot-reload
@@ -289,8 +352,9 @@ src/                    by where the code runs
     bridge-token.ts     the token: makes .bridge-token, or reads it
     fake-bridge.ts      test-only: the bridge endpoint with canned answers, for the tests
     patch-view.ts       the patch as the model sees it; warnings: feedback loops, jbogus objects
-    project-files.ts    Max paths ↔ POSIX, the .maxproj around a patch, the file a script box runs
-    max-docs.ts         Max.app doc paths: refpages, help patches, User Guide db
+    max-paths.ts        where Max is on macOS and Windows, Max paths ↔ system paths
+    project-files.ts    the .maxproj around a patch, the file a script box runs
+    max-docs.ts         Max's doc paths: refpages, help patches, User Guide db
     object-index.ts     search index over *.maxref.xml
     guide.ts            User Guide search/read (node:sqlite, FTS4)
     tools/              the tools, one module per group
@@ -330,7 +394,10 @@ src/                    by where the code runs
     audio-window.ts     the time window of a measurement
 scripts/
   link-package.ts       symlink the repo into Max's Packages folder
+  build-package.ts      pack the Max package into dist/
   build-mcpb.ts         pack the Claude Desktop extension into dist/
+  release.ts            shared by the two: one version, license texts, the Node check
+.github/workflows/      CI, release on a tag
 code/
   mcp-server.js         build artifact — MCP server for any client
 javascript/
@@ -607,7 +674,7 @@ itself and at <https://docs.cycling74.com>.
 
 For tooling (scripts, tests, builds) use Bun commands instead of Node
 equivalents. Code bundled into `code/*.js` must also run under Node: no `bun:`
-imports there (`build:mcpb` refuses them).
+imports there (`build:mcpb` and `build:package` refuse them).
 
 - `bun <file>` instead of `node` / `ts-node`
 - `bun install` / `bun run <script>` / `bunx <pkg>`
@@ -626,5 +693,7 @@ Preferred Bun APIs:
 
 Copyright (C) 2026 Dima Dem. [GPL-3.0-only](LICENSE): use, change and share it;
 who distributes a changed version has to offer its source under the same
-license. `code/mcp-server.js` contains the MCP TypeScript SDK (Apache-2.0) and
-zod (MIT).
+license. `code/mcp-server.js` contains the MCP TypeScript SDK (Apache-2.0, in
+part MIT) with the libraries inlined in it (ajv and others: MIT, fast-uri:
+BSD-3-Clause), and zod (MIT); their texts are in `THIRD_PARTY_LICENSES.txt` of
+the release archives.

@@ -9,9 +9,10 @@
 import { existsSync, lstatSync, mkdirSync, readlinkSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { maxFolders } from "../src/server/max-paths.ts";
 
 const PACKAGE_ROOT = resolve(import.meta.dir, "..");
-const PACKAGES_DIR = join(homedir(), "Documents", "Max 9", "Packages");
+const PACKAGES_DIR = join(maxFolders(process.platform, homedir()).user, "Packages");
 const LINK = join(PACKAGES_DIR, "max_assistant");
 
 const isSymlink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
@@ -24,6 +25,7 @@ if (isSymlink(LINK)) {
 	throw new Error(`${LINK} exists and is not a symlink — remove it first.`);
 } else {
 	mkdirSync(PACKAGES_DIR, { recursive: true });
-	symlinkSync(PACKAGE_ROOT, LINK, "dir");
+	// Windows wants administrator rights for a symlink, not for a junction; macOS ignores the type.
+	symlinkSync(PACKAGE_ROOT, LINK, "junction");
 	console.log(`Linked ${LINK} → ${PACKAGE_ROOT}\nRestart Max to load the package.`);
 }

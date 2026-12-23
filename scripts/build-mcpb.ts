@@ -7,6 +7,7 @@
  *   dist/mcpb/manifest.json     copy of ./manifest.json
  *   dist/mcpb/package.json      { "type": "module" } — the artifact is ESM
  *   dist/mcpb/server/index.js   the built server (dependencies inlined by `bun build`)
+ *   dist/mcpb/LICENSE, THIRD_PARTY_LICENSES.txt
  *
  * and packs it with the official CLI (`mcpb pack <directory> [output]`,
  * https://github.com/modelcontextprotocol/mcpb/blob/main/CLI.md), which also
@@ -18,90 +19,28 @@
  * a `bun:` module is refused.
  */
 
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { DIST, ROOT, readRelease, readServer, run, thirdPartyLicenses } from "./release.ts";
 
 const MCPB_CLI = "@anthropic-ai/mcpb@2.1.2";
 
-const ROOT = resolve(import.meta.dir, "..");
-const DIST = join(ROOT, "dist");
-const STAGE = join(DIST, "mcpb");
-
-interface BundleManifest {
-	name: string;
-	version: string;
-	entryPoint: string;
-}
-
-function fail(message: string): never {
-	console.error(`build-mcpb: ${message}`);
-	process.exit(1);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readJson(path: string): Record<string, unknown> {
-	const data: unknown = JSON.parse(readFileSync(path, "utf-8"));
-	if (!isRecord(data)) fail(`${path} is not a JSON object`);
-	return data;
-}
-
-function stringField(record: Record<string, unknown>, key: string, where: string): string {
-	const value = record[key];
-	if (typeof value !== "string" || value === "") fail(`${where}: "${key}" must be a non-empty string`);
-	return value;
-}
-
-function readManifest(path: string): BundleManifest {
-	const manifest = readJson(path);
-	const server = manifest["server"];
-	if (!isRecord(server)) fail(`${path}: "server" is missing`);
-	return {
-		name: stringField(manifest, "name", path),
-		version: stringField(manifest, "version", path),
-		entryPoint: stringField(server, "entry_point", `${path} server`),
-	};
-}
-
-function run(command: string[]): void {
-	const result = Bun.spawnSync(command, { cwd: ROOT, stdout: "inherit", stderr: "inherit" });
-	if (result.exitCode !== 0) fail(`\`${command.join(" ")}\` exited with ${result.exitCode}`);
-}
-
+const { name, version, entryPoint } = readRelease();
 const artifact = resolve(ROOT, process.argv[2] ?? "code/mcp-server.js");
-const manifestPath = join(ROOT, "manifest.json");
-const manifest = readManifest(manifestPath);
+const licenses = thirdPartyLicenses(readServer(artifact));
 
-// One version for the Max package, the extension and the Claude Code plugin.
-const packageVersion = stringField(readJson(join(ROOT, "package-info.json")), "version", "package-info.json");
-const pluginVersion = stringField(readJson(join(ROOT, ".claude-plugin", "plugin.json")), "version", "plugin.json");
-for (const [file, version] of [
-	["manifest.json", manifest.version],
-	[".claude-plugin/plugin.json", pluginVersion],
-] as const) {
-	if (version !== packageVersion) {
-		fail(`${file} version ${version} differs from package-info.json version ${packageVersion}`);
-	}
-}
-
-const source = readFileSync(artifact, "utf-8");
-const bunImport = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']bun(?::[\w-]+)?["']/.exec(source);
-if (bunImport) {
-	fail(`${artifact} imports a Bun-only module (${bunImport[0]}): it cannot run under Node. Build with --target node.`);
-}
-
-rmSync(STAGE, { recursive: true, force: true });
-mkdirSync(join(STAGE, "server"), { recursive: true });
-cpSync(manifestPath, join(STAGE, "manifest.json"));
-cpSync(artifact, join(STAGE, manifest.entryPoint));
+const stage = join(DIST, "mcpb");
+rmSync(stage, { recursive: true, force: true });
+mkdirSync(join(stage, "server"), { recursive: true });
+for (const file of ["manifest.json", "LICENSE"]) cpSync(join(ROOT, file), join(stage, file));
+cpSync(artifact, join(stage, entryPoint));
+writeFileSync(join(stage, "THIRD_PARTY_LICENSES.txt"), licenses);
 writeFileSync(
-	join(STAGE, "package.json"),
-	`${JSON.stringify({ name: manifest.name, version: manifest.version, private: true, type: "module" }, null, "\t")}\n`,
+	join(stage, "package.json"),
+	`${JSON.stringify({ name, version, private: true, type: "module" }, null, "\t")}\n`,
 );
 
-const output = join(DIST, `${manifest.name}-${manifest.version}.mcpb`);
+const output = join(DIST, `${name}-${version}.mcpb`);
 rmSync(output, { force: true });
-run(["bunx", MCPB_CLI, "pack", STAGE, output]);
+run(["bunx", MCPB_CLI, "pack", stage, output], ROOT);
 console.log(`Built ${output}`);

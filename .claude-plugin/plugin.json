@@ -12,7 +12,7 @@
 	"keywords": ["max", "max-msp", "cycling74", "audio", "patching"],
 	"mcpServers": {
 		"max-msp": {
-			"command": "bun",
+			"command": "node",
 			"args": ["${CLAUDE_PLUGIN_ROOT}/code/mcp-server.js"],
 			"env": {
 				"MAX_BRIDGE_INFO": "${HOME}/Documents/Max 9/Packages/max_assistant/.bridge.json"

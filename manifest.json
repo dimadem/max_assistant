@@ -4,7 +4,7 @@
 	"display_name": "Max Assistant",
 	"version": "0.2.0",
 	"description": "Let Claude read and build Max/MSP patches in your running Max 9.2+.",
-	"long_description": "MCP server for Cycling '74 Max. It reads the live patch, searches the object reference and the User Guide that ship with Max, and creates, connects and deletes boxes in the patch you are working on.\n\nRequires the Max Assistant package installed in Max 9.2 or later (`~/Documents/Max 9/Packages/max_assistant`) and **Extras > Max Assistant Bridge** open in Max. macOS only.",
+	"long_description": "MCP server for Cycling '74 Max. It reads the live patch, searches the object reference and the User Guide that ship with Max, and creates, connects and deletes boxes in the patch you are working on.\n\nRequires the Max Assistant package installed in Max 9.2 or later (`~/Documents/Max 9/Packages/max_assistant`) and **Extras > Max Assistant Bridge** open in Max. Made and tested on macOS; not tested on Windows.",
 	"author": {
 		"name": "Dima Dem"
 	},
@@ -23,15 +23,24 @@
 			"command": "node",
 			"args": ["${__dirname}/server/index.js"],
 			"env": {
-				"MAX_BRIDGE_INFO": "${HOME}/Documents/Max 9/Packages/max_assistant/.bridge.json"
+				"MAX_BRIDGE_INFO": "${HOME}/Documents/Max 9/Packages/max_assistant/.bridge.json",
+				"MAX_ALLOW_SCRIPTS": "${user_config.allow_scripts}"
 			}
+		}
+	},
+	"user_config": {
+		"allow_scripts": {
+			"type": "boolean",
+			"title": "Allow project scripts",
+			"description": "Let Claude add node.script and v8 objects that run script files of the patch's project. These scripts run on your computer with your rights.",
+			"default": false
 		}
 	},
 	"tools_generated": true,
 	"prompts_generated": true,
 	"keywords": ["max", "max-msp", "cycling74", "audio", "patching"],
 	"compatibility": {
-		"platforms": ["darwin"],
+		"platforms": ["darwin", "win32"],
 		"runtimes": {
 			"node": ">=22.13.0"
 		}

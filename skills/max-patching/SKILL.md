@@ -11,10 +11,12 @@ those. This skill only covers what has to be true on the user's machine.
 
 ## Prerequisites
 
-- macOS, Max 9.2 or later, and `bun` on `PATH` (it runs the server).
+- macOS (Windows is not tested), Max 9.2 or later, and `node` 22.13 or later on
+  `PATH` (it runs the server).
 - The Max Assistant package installed in Max, at
-  `~/Documents/Max 9/Packages/max_assistant`. From a clone of the repository:
-  `bun run link:max`, then restart Max (packages load at launch).
+  `~/Documents/Max 9/Packages/max_assistant`: the folder from
+  `max_assistant-<version>.zip` of the repository's GitHub Releases, or, from a
+  clone with Bun, `bun run link:max`. Then restart Max (packages load at launch).
 - In Max: **Extras > Max Assistant Bridge** open. It must stay open while you
   work.
 
@@ -37,4 +39,6 @@ help patches, User Guide) read Max's own files and keep working without the
 bridge.
 
 If no `max-msp` tools exist at all, the server did not start: have the user run
-`/mcp` to see its status, and check that `bun` is installed.
+`/mcp` to see its status, and check that `node --version` is 22.13 or later.
+Without Node on `PATH` the server can run under the one inside Max: the README
+of the repository has the command (Usage > Claude Code > By hand).

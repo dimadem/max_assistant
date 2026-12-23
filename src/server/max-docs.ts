@@ -6,17 +6,14 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { maxFolders } from "./max-paths.ts";
 import { buildIndex, type ObjectEntry, type RefSummary, summarizeRefpage } from "./object-index.ts";
 
-const C74 = "/Applications/Max.app/Contents/Resources/C74";
-export const MAX_REFPAGES = `${C74}/docs/refpages`;
-export const USERGUIDE_DB = `${C74}/docs/userguide/userguide_search.sqlite`;
-const MAX_APP_HELP = `${C74}/help`;
-const MAX_USER_ROOTS = [
-	join(homedir(), "Documents/Max 9/Library"),
-	join(homedir(), "Documents/Max 9/Packages"),
-	"/Users/Shared/Max 9/Packages",
-];
+const { resources, user, shared } = maxFolders(process.platform, homedir());
+export const MAX_REFPAGES = join(resources, "docs", "refpages");
+export const USERGUIDE_DB = join(resources, "docs", "userguide", "userguide_search.sqlite");
+const MAX_APP_HELP = join(resources, "help");
+const MAX_USER_ROOTS = [join(user, "Library"), join(user, "Packages"), join(shared, "Packages")];
 const REF_DIRS = ["max-ref", "msp-ref", "jit-ref", "m4l-ref"];
 
 export function findHelpPatch(maxclass: string): string | null {
