@@ -604,3 +604,9 @@ Preferred Bun APIs:
 - `WebSocket` built-in — no `ws` package needed
 - `` Bun.$`cmd` `` instead of execa
 
+## License
+
+Copyright (C) 2026 Dima Dem. [GPL-3.0-only](LICENSE): use, change and share it;
+who distributes a changed version has to offer its source under the same
+license. `code/mcp-server.js` contains the MCP TypeScript SDK (Apache-2.0) and
+zod (MIT).

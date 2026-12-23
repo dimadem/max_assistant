@@ -15,6 +15,7 @@
 	"homepage": "https://github.com/dimadem/max_assistant",
 	"documentation": "https://github.com/dimadem/max_assistant#readme",
 	"support": "https://github.com/dimadem/max_assistant/issues",
+	"license": "GPL-3.0-only",
 	"server": {
 		"type": "node",
 		"entry_point": "server/index.js",

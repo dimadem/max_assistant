@@ -8,6 +8,7 @@
 	},
 	"homepage": "https://github.com/dimadem/max_assistant",
 	"repository": "https://github.com/dimadem/max_assistant",
+	"license": "GPL-3.0-only",
 	"keywords": ["max", "max-msp", "cycling74", "audio", "patching"],
 	"mcpServers": {
 		"max-msp": {

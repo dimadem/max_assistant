@@ -2,6 +2,7 @@
 	"name": "max_assistant",
 	"type": "module",
 	"private": true,
+	"license": "GPL-3.0-only",
 	"scripts": {
 		"build": "bun run build:bridge && bun run build:mcp",
 		"build:bridge": "bun build src/bridge/bridge.ts --outfile javascript/max_assistant.bridge.js --format iife --packages external",
