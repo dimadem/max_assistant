@@ -194,8 +194,9 @@ restart the session of the MCP client.
 ### Claude Code
 
 **As a plugin.** The repository is a plugin
-(`.claude-plugin/plugin.json`: the MCP server, started with `node`, and the
-`max-patching` skill, which covers setup and "bridge is not running") and its
+(`.claude-plugin/plugin.json`: the MCP server, started with `node`, and two
+skills: `max-patching`, which covers setup and "bridge is not running", and
+`max-project`, rules for developing the files of a Max project) and its
 own marketplace (`.claude-plugin/marketplace.json`):
 
 ```bash
@@ -424,7 +425,8 @@ extras/                 the patcher listed in Max's Extras menu
 package-info.json       Max Package manifest
 manifest.json           MCP Bundle manifest (Claude Desktop extension)
 .claude-plugin/         Claude Code plugin + marketplace manifests
-skills/max-patching/    the plugin's skill: setup and troubleshooting
+skills/max-patching/    plugin skill: setup and troubleshooting
+skills/max-project/     plugin skill: rules for developing the files of a Max project
 reference/              local copies of the Max PDFs (gitignored)
 .mcp.json               project MCP config for Claude Code
 .bridge.json            runtime: bridge port + version (gitignored)
