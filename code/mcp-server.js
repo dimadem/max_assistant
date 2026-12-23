@@ -1,4 +1,8 @@
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
+// src/server/mcp-server.ts
+import { dirname as dirname5, join as join5 } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -38,7 +42,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   enumerable: true
 }) : target, mod));
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/@modelcontextprotocol/server/dist/dialects-DoSzNhcb.mjs
+// node_modules/@modelcontextprotocol/server/dist/dialects-DoSzNhcb.mjs
 var DRAFT_2020_12_URIS = new Set(["https://json-schema.org/draft/2020-12/schema", "http://json-schema.org/draft/2020-12/schema"]);
 var DRAFT_2019_09_URIS = new Set(["https://json-schema.org/draft/2019-09/schema", "http://json-schema.org/draft/2019-09/schema"]);
 var DRAFT_07_URIS = new Set(["https://json-schema.org/draft-07/schema", "http://json-schema.org/draft-07/schema"]);
@@ -59,7 +63,7 @@ function declaredDialect(schema, remedy) {
   throw new Error(`JSON Schema declares an unsupported dialect ("$schema": "${schema.$schema.slice(0, 200)}"). The default validator supports JSON Schema 2020-12, 2019-09, draft-07, and draft-06; ${remedy}`);
 }
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/core.js
+// node_modules/zod/v4/core/core.js
 var NEVER = Object.freeze({
   status: "aborted"
 });
@@ -135,7 +139,7 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/util.js
+// node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -558,7 +562,7 @@ function issue(...args) {
   return { ...iss };
 }
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/errors.js
+// node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -624,7 +628,7 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/parse.js
+// node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? Object.assign(_ctx, { async: false }) : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -701,7 +705,7 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/regexes.js
+// node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][^\s-]{8,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -758,7 +762,7 @@ var _null = /^null$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/checks.js
+// node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -1147,7 +1151,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/doc.js
+// node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = []) {
     this.content = [];
@@ -1185,14 +1189,14 @@ class Doc {
   }
 }
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/versions.js
+// node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 3,
   patch: 6
 };
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/schemas.js
+// node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -2593,7 +2597,7 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/locales/en.js
+// node_modules/zod/v4/locales/en.js
 var error = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -2699,7 +2703,7 @@ function en_default() {
     localeError: error()
   };
 }
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/registries.js
+// node_modules/zod/v4/core/registries.js
 var _a;
 var $output = Symbol("ZodOutput");
 var $input = Symbol("ZodInput");
@@ -2749,7 +2753,7 @@ function registry() {
 }
 (_a = globalThis).__zod_globalRegistry ?? (_a.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/api.js
+// node_modules/zod/v4/core/api.js
 function _string(Class, params) {
   return new Class({
     type: "string",
@@ -3217,7 +3221,7 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/to-json-schema.js
+// node_modules/zod/v4/core/to-json-schema.js
 function initializeContext(params) {
   let target = params?.target ?? "draft-2020-12";
   if (target === "draft-4")
@@ -3562,7 +3566,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/core/json-schema-processors.js
+// node_modules/zod/v4/core/json-schema-processors.js
 var formatMap = {
   guid: "uuid",
   url: "uri",
@@ -4107,7 +4111,7 @@ function toJSONSchema(input, params) {
   extractDefs(ctx, input);
   return finalize(ctx, input);
 }
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/classic/iso.js
+// node_modules/zod/v4/classic/iso.js
 var ZodISODateTime = /* @__PURE__ */ $constructor("ZodISODateTime", (inst, def) => {
   $ZodISODateTime.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -4137,7 +4141,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/classic/errors.js
+// node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -4172,7 +4176,7 @@ var ZodRealError = $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/classic/parse.js
+// node_modules/zod/v4/classic/parse.js
 var parse3 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -4186,7 +4190,7 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/classic/schemas.js
+// node_modules/zod/v4/classic/schemas.js
 var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   $ZodType.init(inst, def);
   Object.assign(inst["~standard"], {
@@ -4856,7 +4860,7 @@ function superRefine(fn) {
 function preprocess(fn, schema) {
   return pipe(transform(fn), schema);
 }
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/classic/compat.js
+// node_modules/zod/v4/classic/compat.js
 var ZodIssueCode = {
   invalid_type: "invalid_type",
   too_big: "too_big",
@@ -4872,15 +4876,15 @@ var ZodIssueCode = {
 };
 var ZodFirstPartyTypeKind;
 (function(ZodFirstPartyTypeKind) {})(ZodFirstPartyTypeKind || (ZodFirstPartyTypeKind = {}));
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/classic/coerce.js
+// node_modules/zod/v4/classic/coerce.js
 function number3(params) {
   return _coercedNumber(ZodNumber, params);
 }
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/zod/v4/classic/external.js
+// node_modules/zod/v4/classic/external.js
 config(en_default());
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/@modelcontextprotocol/core/dist/auth-BNDyLTqp.mjs
+// node_modules/@modelcontextprotocol/core/dist/auth-BNDyLTqp.mjs
 var LATEST_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [
   LATEST_PROTOCOL_VERSION,
@@ -5824,7 +5828,7 @@ var OAuthTokenRevocationRequestSchema = object({
   token_type_hint: string2().optional()
 }).strip();
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/@modelcontextprotocol/server/dist/src-Cqbh3MYc.mjs
+// node_modules/@modelcontextprotocol/server/dist/src-Cqbh3MYc.mjs
 var BRANDS = Symbol.for("mcp.sdk.errorBrands");
 function stampErrorBrands(instance, ctor) {
   const brands = /* @__PURE__ */ new Set;
@@ -10680,7 +10684,7 @@ function normalizeRawShapeSchema(schema) {
   return schema;
 }
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/@modelcontextprotocol/server/dist/ajvProvider-CEoC__sr.mjs
+// node_modules/@modelcontextprotocol/server/dist/ajvProvider-CEoC__sr.mjs
 var require_code$1 = /* @__PURE__ */ __commonJSMin((exports) => {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.regexpCode = exports.getEsmExportName = exports.getProperty = exports.safeStringify = exports.stringify = exports.strConcat = exports.addCodeArg = exports.str = exports._ = exports.nil = exports._Code = exports.Name = exports.IDENTIFIER = exports._CodeOrName = undefined;
@@ -18254,10 +18258,10 @@ var AjvJsonSchemaValidator = class {
 };
 var Ajv = import_ajv.Ajv;
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/@modelcontextprotocol/server/dist/shimsNode.mjs
+// node_modules/@modelcontextprotocol/server/dist/shimsNode.mjs
 import process3 from "node:process";
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/@modelcontextprotocol/server/dist/mcp-DIH4cS6P.mjs
+// node_modules/@modelcontextprotocol/server/dist/mcp-DIH4cS6P.mjs
 var COMPLETABLE_SYMBOL = Symbol.for("mcp.completable");
 function isCompletable(schema) {
   return !!schema && typeof schema === "object" && COMPLETABLE_SYMBOL in schema;
@@ -19731,10 +19735,7 @@ function unwrapOptionalSchema(schema) {
   return schema.def?.innerType ?? schema;
 }
 
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/@modelcontextprotocol/server/dist/index.mjs
-var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
-
-// ../../../../../../../Users/dimadem/Projects/max_assistant/node_modules/@modelcontextprotocol/server/dist/stdio.mjs
+// node_modules/@modelcontextprotocol/server/dist/stdio.mjs
 var swallowsErrorsAfterClose = Symbol("swallowsErrorsAfterClose");
 var StdioServerTransport = class {
   _readBuffer;
@@ -20264,83 +20265,13 @@ function serveStdio(factory, options = {}) {
 function toError(value) {
   return value instanceof Error ? value : new Error(String(value));
 }
-// package-info.json
-var package_info_default = {
-  name: "max_assistant",
-  displayname: "Max Assistant",
-  version: "0.2.0",
-  author: "Dima Dem",
-  description: "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max: an MCP server and its bridge on [v8]. The server runs under Node or Bun.",
-  tags: ["ai", "mcp", "assistant", "scripting"],
-  website: "https://github.com/dimadem/max_assistant",
-  homepatcher: "Max Assistant Bridge.maxpat",
-  max_version_min: "9.2.0",
-  max_version_max: "none"
-};
-
-// src/server/instructions.ts
-var INSTRUCTIONS = `Build and inspect Max/MSP patches in the user's running Max.
-
-Selection: objects the user selected in Max are listed in get_patch_context → \`selection\`. "this / these / the selected / выделенное" refers to them; build around or modify them.
-
-Workflow
-1. get_patch_context — which patch you edit (\`patch\`) and the subpatcher you are in (\`path\`), objects, connections (by id), warnings.
-2. Unknown object → search_objects. How-to / idioms (line~ envelopes, poly~, pattr, MC…) → search_guide + read_guide.
-3. Before using inlets, modes, attributes or arguments → get_object_docs (pass \`item\` for the full text of one message/attribute, e.g. mode lists). get_object_help shows a working example. Never guess.
-4. Build with create_objects (boxes + cords in one call; omit x/y for auto-layout). Fix with connect/disconnect/delete. Each edit says where it went: \`patch\`, \`path\`.
-5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
-6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
-
-Patches: edits go to the patch window the user focused last; list_patches shows the open ones, select_patch and open_patch (a .maxpat file) lock edits to one. If it is closed, edits are refused.
-Subpatchers: a box with \`subpatcher: true\` ('p name') is entered with open_subpatcher and left with close_subpatcher; in between every tool works on that level. Create one with the text 'p name'; 'inlet' / 'outlet' objects inside it become its ports.
-
-Files: edit the patch, its abstractions and scripts on disk with your own file tools.
-1. get_project_files — where they are. 2. Write a script → restart_script. Write a .maxpat → Max reads it itself: wait 2 s, read the patch anew (new ids). 3. get_console.
-- Before writing a .maxpat check \`unsaved\`: Max replaces its unsaved changes with your file. If true: the patch → save_patch, then read the file again; an abstraction → ask the user.
-- Writing a .maxpat, reload_patch (restarts the whole patch), restart_script and open_patch touch what is running: tell the user first.
-
-Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
-Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the content ('1 10, 0 500'); comments box:'comment'. Hand-typed messages read back empty.
-Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; their number is in get_object_docs, not in the live patch. If Max refuses a cord, the error has the documented \`ports\` of both objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
-Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused as new boxes: ask the user to add them by hand. With MAX_ALLOW_SCRIPTS set by the user, node.script and v8 are created if their script is beside the patch or listed in its .maxproj.`;
-// src/server/prompts.ts
-var userPrompt = (text) => ({
-  messages: [{ role: "user", content: { type: "text", text } }]
-});
-function registerPrompts(server) {
-  server.registerPrompt("build_patch", {
-    title: "Build a patch",
-    description: "Build something in the current Max patch",
-    argsSchema: object({ description: string2().describe("What to build, e.g. 'a 3-band EQ on adc~'") })
-  }, ({ description }) => userPrompt(`In my current Max patch, build: ${description}
-
-Read the patch first, look up every object you're unsure about (search_objects / get_object_docs / search_guide), build it with create_objects, fix all warnings, then tell me how to test it.`));
-  server.registerPrompt("explain_patch", { title: "Explain this patch", description: "Explain what the current Max patch does" }, () => userPrompt("Explain what my current Max patch does: signal/message flow from inputs to outputs, the role of each part, and anything that looks unfinished. Use get_patch_context and get_object_docs where needed."));
-  server.registerPrompt("debug_patch", { title: "Find problems", description: "Find and fix problems in the current Max patch" }, () => userPrompt("Find problems in my current Max patch: warnings, invalid objects, unconnected inlets that need input, wrong inlet usage, gain staging (e.g. a *~ multiplied by 0), missing ezdac~/dac~. List them, then fix the clear ones and ask before anything ambiguous."));
-}
 
 // src/server/bridge-client.ts
 import { readFileSync as readFileSync2 } from "node:fs";
-import { dirname as dirname2, join as join2 } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 
 // src/shared/bridge-contract.ts
-var BRIDGE_VERSION = 42;
-
-// src/shared/package-root.ts
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-function packageRoot(from) {
-  let dir = dirname(from);
-  while (true) {
-    if (existsSync(join(dir, "package-info.json")))
-      return dir;
-    const parent = dirname(dir);
-    if (parent === dir)
-      return dirname(from);
-    dir = parent;
-  }
-}
+var BRIDGE_VERSION = 43;
 
 // src/server/bridge-token.ts
 import { randomBytes } from "node:crypto";
@@ -20370,12 +20301,8 @@ async function bridgeToken(path) {
 }
 
 // src/server/bridge-client.ts
-var PROJECT_ROOT = packageRoot(dirname2(fileURLToPath(import.meta.url)));
-var BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join2(PROJECT_ROOT, ".bridge.json");
-var ANSWER_MS = 1e4;
 var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge.";
 var MAY_HAVE_RUN = "The command may have run all the same: read the patch before you repeat it.";
-var bareBridge = (cannot) => `This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge, or [max_assistant.bridge] in the patch).`;
 function readInfo(path) {
   try {
     const info = JSON.parse(readFileSync2(path, "utf-8"));
@@ -20410,38 +20337,97 @@ function lostAnswer(error, answerMs) {
     return `The Max bridge did not answer within ${answerMs / 1000} s: Max may be busy, or showing a dialog. ${MAY_HAVE_RUN}`;
   return `The connection to the Max bridge broke before the answer was there. ${MAY_HAVE_RUN}`;
 }
-var callBridge = (infoPath, type, params) => callBridgeFor(ANSWER_MS, infoPath, type, params);
-async function callBridgeFor(answerMs, infoPath, type, params) {
-  const info = readInfo(infoPath);
-  if (info === null)
-    return failure(NOT_RUNNING);
-  const mismatch = versionMismatch(info.version);
-  if (mismatch !== null)
-    return failure(mismatch);
-  let token;
-  try {
-    token = await bridgeToken(join2(dirname2(infoPath), ".bridge-token"));
-  } catch (e) {
-    return failure(`Nothing was sent to Max: no bridge token. ${e}`);
-  }
-  try {
-    const res = await fetch(`http://127.0.0.1:${info.port}/command`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-bridge-token": token },
-      body: JSON.stringify({ type, ...params }),
-      signal: AbortSignal.timeout(answerMs)
-    });
-    const reply = await res.json();
-    return reply;
-  } catch (e) {
-    return failure(lostAnswer(e, answerMs));
-  }
+function createBridge(infoPath, answerMs) {
+  return {
+    async call(type, params) {
+      const info = readInfo(infoPath);
+      if (info === null)
+        return failure(NOT_RUNNING);
+      const mismatch = versionMismatch(info.version);
+      if (mismatch !== null)
+        return failure(mismatch);
+      let token;
+      try {
+        token = await bridgeToken(join(dirname(infoPath), ".bridge-token"));
+      } catch (e) {
+        return failure(`Nothing was sent to Max: no bridge token. ${e}`);
+      }
+      try {
+        const res = await fetch(`http://127.0.0.1:${info.port}/command`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-bridge-token": token },
+          body: JSON.stringify({ type, ...params }),
+          signal: AbortSignal.timeout(answerMs)
+        });
+        return JSON.parse(await res.text());
+      } catch (e) {
+        return failure(lostAnswer(e, answerMs));
+      }
+    }
+  };
+}
+
+// node_modules/@modelcontextprotocol/server/dist/index.mjs
+var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
+// package-info.json
+var package_info_default = {
+  name: "max_assistant",
+  displayname: "Max Assistant",
+  version: "0.2.0",
+  author: "Dima Dem",
+  description: "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max 9.2+: an MCP server and its bridge in Max.",
+  tags: ["ai", "mcp", "assistant", "scripting"],
+  website: "https://github.com/dimadem/max_assistant",
+  homepatcher: "Max Assistant Bridge.maxpat",
+  max_version_min: "9.2.0",
+  max_version_max: "none"
+};
+
+// src/server/instructions.ts
+var INSTRUCTIONS = `Build and inspect Max/MSP patches in the user's running Max.
+
+Selection: objects the user selected in Max are listed in get_patch_context → \`selection\`. "this / these / the selected / выделенное" refers to them; build around or modify them.
+
+Workflow
+1. get_patch_context — which patch you edit (\`patch\`: title and file) and the subpatcher you are in (\`level\`), objects, connections (by id), warnings.
+2. Unknown object → search_objects. How-to / idioms (line~ envelopes, poly~, pattr, MC…) → search_guide + read_guide.
+3. Before using inlets, modes, attributes or arguments → get_object_docs (pass \`item\` for the full text of one message/attribute, e.g. mode lists). get_object_help shows a working example. Never guess.
+4. Build with create_objects (boxes + cords in one call; omit x/y for auto-layout). Fix with connect/disconnect/delete. Each edit says where it went: \`patch\`, \`level\`.
+5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
+6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
+
+Patches: edits go to the patch window the user focused last; list_patches shows the open ones, select_patch and open_patch (a .maxpat file) lock edits to one. If it is closed, edits are refused.
+Subpatchers: a box with \`subpatcher: true\` ('p name') is entered with open_subpatcher and left with close_subpatcher; in between every tool works on that level. Create one with the text 'p name'; 'inlet' / 'outlet' objects inside it become its ports.
+
+Files: edit the patch, its abstractions and scripts on disk with your own file tools.
+1. get_project_files — where they are. 2. Write a script → restart_script. Write a .maxpat → Max reads it itself: wait 2 s, read the patch anew (new ids). 3. get_console.
+- Before writing a .maxpat check \`unsaved\`: Max replaces its unsaved changes with your file. If true: the patch → save_patch, then read the file again; an abstraction → ask the user.
+- Writing a .maxpat, reload_patch (restarts the whole patch), restart_script and open_patch touch what is running: tell the user first.
+
+Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
+Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the content ('1 10, 0 500'); comments box:'comment'. Hand-typed messages read back empty.
+Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; their number is in get_object_docs, not in the live patch. If Max refuses a cord, the error has the documented \`ports\` of both objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
+Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused as new boxes: ask the user to add them by hand. With MAX_ALLOW_SCRIPTS set by the user, node.script and v8 are created if their script is beside the patch or listed in its .maxproj.`;
+// src/server/prompts.ts
+var userPrompt = (text) => ({
+  messages: [{ role: "user", content: { type: "text", text } }]
+});
+function registerPrompts(server) {
+  server.registerPrompt("build_patch", {
+    title: "Build a patch",
+    description: "Build something in the current Max patch",
+    argsSchema: object({ description: string2().describe("What to build, e.g. 'a 3-band EQ on adc~'") })
+  }, ({ description }) => userPrompt(`In my current Max patch, build: ${description}
+
+Read the patch first, look up every object you're unsure about (search_objects / get_object_docs / search_guide), build it with create_objects, fix all warnings, then tell me how to test it.`));
+  server.registerPrompt("explain_patch", { title: "Explain this patch", description: "Explain what the current Max patch does" }, () => userPrompt("Explain what my current Max patch does: signal/message flow from inputs to outputs, the role of each part, and anything that looks unfinished. Use get_patch_context and get_object_docs where needed."));
+  server.registerPrompt("debug_patch", { title: "Find problems", description: "Find and fix problems in the current Max patch" }, () => userPrompt("Find problems in my current Max patch: warnings, invalid objects, unconnected inlets that need input, wrong inlet usage, gain staging (e.g. a *~ multiplied by 0), missing ezdac~/dac~. List them, then fix the clear ones and ask before anything ambiguous."));
 }
 
 // src/server/max-docs.ts
 import { readdirSync as readdirSync2, readFileSync as readFileSync4 } from "node:fs";
 import { homedir } from "node:os";
-import { basename as basename2, join as join3 } from "node:path";
+import { basename as basename2, join as join2 } from "node:path";
 
 // src/server/max-paths.ts
 import { readdirSync, realpathSync } from "node:fs";
@@ -20660,18 +20646,18 @@ ${cleanText(inner)}`;
 // src/server/max-docs.ts
 var HELP_PATCH = ".maxhelp";
 var { resources, user, shared } = maxFolders(process.platform, homedir());
-var MAX_REFPAGES = join3(resources, "docs", "refpages");
-var USERGUIDE_DB = join3(resources, "docs", "userguide", "userguide_search.sqlite");
+var MAX_REFPAGES = join2(resources, "docs", "refpages");
+var USERGUIDE_DB = join2(resources, "docs", "userguide", "userguide_search.sqlite");
 var PACKAGE_FOLDERS = [
-  join3(resources, "packages"),
-  join3(user, "Library"),
-  join3(user, "Packages"),
-  join3(shared, "Packages")
+  join2(resources, "packages"),
+  join2(user, "Library"),
+  join2(user, "Packages"),
+  join2(shared, "Packages")
 ];
 function filesIn(folder, ending) {
   try {
     const files = readdirSync2(folder, { recursive: true, encoding: "utf-8" });
-    return files.filter((file) => file.endsWith(ending)).sort().map((file) => join3(folder, file));
+    return files.filter((file) => file.endsWith(ending)).sort().map((file) => join2(folder, file));
   } catch {
     return [];
   }
@@ -20684,8 +20670,8 @@ function aliasesIn(initFile) {
   });
 }
 function readMaxDocs(resources, packageFolders) {
-  const roots = [resources, ...packageFolders.flatMap((folder) => namesIn(folder).map((name) => join3(folder, name)))];
-  const files = (folder, ending) => roots.flatMap((root) => filesIn(join3(root, folder), ending));
+  const roots = [resources, ...packageFolders.flatMap((folder) => namesIn(folder).map((name) => join2(folder, name)))];
+  const files = (folder, ending) => roots.flatMap((root) => filesIn(join2(root, folder), ending));
   const index = buildIndex(files("docs", REFPAGE));
   return {
     index,
@@ -20719,44 +20705,98 @@ function reference(name) {
   return page && summaryOf(page);
 }
 
-// src/shared/patch.ts
+// src/server/project-files.ts
+import { readFileSync as readFileSync5, statSync as statSync2 } from "node:fs";
+import { dirname as dirname2, extname, isAbsolute, join as join3 } from "node:path";
+var VOLUMES = "/Volumes";
+function stat(path) {
+  try {
+    return statSync2(path);
+  } catch {
+    return null;
+  }
+}
+var isFile = (path) => stat(path)?.isFile() ?? false;
+var modifiedAt = (path) => stat(path)?.mtimeMs ?? null;
+function identity(path) {
+  try {
+    const { dev, ino } = statSync2(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return null;
+  }
+}
+function sameFile(a, b) {
+  const one = identity(a);
+  return one !== null && one === identity(b);
+}
+var isInMaxApp = (path) => isInApp(path, process.platform);
+var posixPath = (path, volumes) => fromMaxPath(path, volumes, process.platform);
+var maxPath = (path, volumes) => toMaxPath(path, volumes, process.platform);
+var patchOnDisk = (patch) => ({
+  ...patch,
+  path: patch.path === null ? null : posixPath(patch.path, VOLUMES)
+});
+function findProject(file) {
+  let folder = dirname2(file);
+  while (true) {
+    const project = namesIn(folder).find((name) => name.endsWith(".maxproj"));
+    if (project)
+      return join3(folder, project);
+    const parent = dirname2(folder);
+    if (parent === folder)
+      return null;
+    folder = parent;
+  }
+}
+function projectContents(project) {
+  if (project === null)
+    return [];
+  try {
+    const { contents = {} } = JSON.parse(readFileSync5(project, "utf-8"));
+    return Object.entries(contents).flatMap(([group, files]) => Object.entries(files).map(([name, { singleton }]) => ({
+      name,
+      path: join3(dirname2(project), singleton?.projectrelativepath ?? group, name)
+    })));
+  } catch {
+    return [];
+  }
+}
+function scriptFiles(object, file, patchers, listed) {
+  const names = object === "node.script" || extname(file) ? [file] : [file, `${file}.js`];
+  const relative = names.filter((name) => !isAbsolute(name));
+  return [
+    ...names.filter(isAbsolute),
+    ...patchers.flatMap((patcher) => relative.map((name) => join3(dirname2(patcher), name))),
+    ...listed.filter(({ name }) => names.includes(name)).map(({ path }) => path)
+  ].filter(isFile);
+}
+function locateScripts(files, volumes) {
+  const onDisk = (path) => path === null ? [] : [posixPath(path, volumes)];
+  const patch = onDisk(files.patch.path);
+  const project = patch.map(findProject)[0] ?? null;
+  const listed = projectContents(project);
+  const locate = ({ object, file, patcher, found }) => {
+    const documented = scriptFiles(object, posixPath(file, volumes), [...patch, ...onDisk(patcher)], listed);
+    return [...documented, ...onDisk(found).filter(isFile)][0] ?? null;
+  };
+  return { project, scripts: files.scripts.map((script) => ({ ...script, path: locate(script) })) };
+}
+
+// src/server/patch-view.ts
 function className(b) {
   if (b.maxclass === "newobj" || b.maxclass === "jbogus") {
     return b.text.trim().split(/\s+/)[0] || b.maxclass;
   }
   return b.maxclass;
 }
-function convertMaxpat(raw) {
-  const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
-  return {
-    patch: "",
-    path: [],
-    boxes: raw.patcher.boxes.map(({ box: b }) => ({
-      id: idOf.get(b.id) ?? b.id,
-      maxclass: b.maxclass,
-      text: b.text ?? "",
-      rect: b.patching_rect,
-      inlets: b.numinlets,
-      outlets: b.numoutlets,
-      selected: false,
-      subpatcher: b.maxclass === "newobj" && b.patcher?.classnamespace === "box"
-    })),
-    connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
-      const from = idOf.get(source[0]);
-      const to = idOf.get(destination[0]);
-      return from && to ? [{ from, outlet: source[1], to, inlet: destination[1] }] : [];
-    })
-  };
-}
-
-// src/server/patch-view.ts
 var isSignal = (b) => className(b).endsWith("~");
 var BREAKS_LOOP = new Set(["tapin~", "tapout~", "delwrite~", "delread~"]);
 var loopCarrier = (b) => b !== null && isSignal(b) && !BREAKS_LOOP.has(className(b));
-function signalCycles(ctx) {
-  const byId = new Map(ctx.boxes.map((b) => [b.id, b]));
+function signalCycles({ boxes, connections }) {
+  const byId = new Map(boxes.map((b) => [b.id, b]));
   const adj = new Map;
-  for (const c of ctx.connections) {
+  for (const c of connections) {
     if (!loopCarrier(byId.get(c.from) ?? null) || !loopCarrier(byId.get(c.to) ?? null))
       continue;
     adj.set(c.from, [...adj.get(c.from) ?? [], c.to]);
@@ -20781,26 +20821,24 @@ function signalCycles(ctx) {
       visit(n);
   return cycles;
 }
-function checkPatch(ctx) {
-  const byId = new Map(ctx.boxes.map((b) => [b.id, b]));
+function checkPatch(content) {
+  const byId = new Map(content.boxes.map((b) => [b.id, b]));
   const label = (id) => {
     const b = byId.get(id);
     return b ? `${b.id} [${b.text || b.maxclass}]` : id;
   };
-  const loops = signalCycles(ctx).map((cycle) => `Signal feedback loop without a delay: ${[...cycle, cycle[0] ?? ""].map(label).join(" → ")}. Max will refuse to run it ("infinite recursion"). Remove a patchcord or put tapin~/tapout~ in the loop.`);
-  const bogus = ctx.boxes.filter((b) => b.maxclass === "jbogus").map((b) => `${label(b.id)} is not a valid Max object (shown with a dashed border). Find the right name with search_objects.`);
+  const loops = signalCycles(content).map((cycle) => `Signal feedback loop without a delay: ${[...cycle, cycle[0] ?? ""].map(label).join(" → ")}. Max will refuse to run it ("infinite recursion"). Remove a patchcord or put tapin~/tapout~ in the loop.`);
+  const bogus = content.boxes.filter((b) => b.maxclass === "jbogus").map((b) => `${label(b.id)} is not a valid Max object (shown with a dashed border). Find the right name with search_objects.`);
   return [...loops, ...bogus];
 }
-function warningsOf(ctx) {
-  const warnings = checkPatch(ctx);
+function warningsOf(content) {
+  const warnings = checkPatch(content);
   return warnings.length ? { warnings } : null;
 }
-function describePatch(ctx, show) {
-  const selection = ctx.boxes.filter((b) => b.selected).map((b) => b.id);
+function describeContent(content, show) {
+  const selection = content.boxes.filter((b) => b.selected).map((b) => b.id);
   return {
-    patch: ctx.patch,
-    ...show.path ? { path: ctx.path } : {},
-    objects: ctx.boxes.map((b) => ({
+    objects: content.boxes.map((b) => ({
       id: b.id,
       maxclass: b.maxclass,
       text: b.text,
@@ -20811,11 +20849,16 @@ function describePatch(ctx, show) {
       ...b.subpatcher ? { subpatcher: true } : {}
     })),
     ...selection.length ? { selection } : {},
-    connections: ctx.connections,
-    ...show.warnings ? warningsOf(ctx) : null
+    connections: content.connections,
+    ...warningsOf(content)
   };
 }
-var FULL = { path: true, rect: true, warnings: true };
+var placeOf = ({ patch, level }) => ({ patch: patch && patchOnDisk(patch), level });
+var describePatch = (context) => ({
+  ...placeOf(context),
+  ...describeContent(context, { rect: true })
+});
+var describeEdit = (context) => ({ ...placeOf(context), ...warningsOf(context) });
 
 // src/server/resources.ts
 var contents = (uri, data) => ({
@@ -20835,16 +20878,16 @@ function decoded(name) {
     return name;
   }
 }
-function registerResources(server) {
+function registerResources(server, bridge) {
   server.registerResource("current-patch", "max://patch/current", {
     title: "Current Max patch",
     description: "Live snapshot of the patch the assistant edits",
     mimeType: "application/json"
   }, async (uri) => {
-    const live = await callBridge(BRIDGE_INFO, "get_context", {});
+    const live = await bridge.call("get_context", {});
     if (!live.ok)
       throw new Error(live.error);
-    return contents(uri, describePatch(live.context, FULL));
+    return contents(uri, describePatch(live.context));
   });
   server.registerResource("object-reference", new ResourceTemplate("max://object/{name}", {
     list: undefined,
@@ -20885,7 +20928,6 @@ var fail = (message, data) => ({
 });
 
 // src/server/tools/audio.ts
-var NO_AUDIO = bareBridge("measure audio or switch it");
 var CUT_SHORT = "The measurement was cut short: audio was switched, or another client used the meters, before it was over. Measure again.";
 var AUDIO_SWITCH = { tries: 20, everyMs: 100 };
 function dbfs(amplitude) {
@@ -20903,8 +20945,6 @@ function findings(dsp, channels) {
   ];
 }
 function audioReport(result) {
-  if (!result.metering)
-    return null;
   const channels = result.channels.map((level, i) => ({
     channel: i + 1,
     peak: level.peak,
@@ -20914,57 +20954,51 @@ function audioReport(result) {
   }));
   return { dsp: result.dsp, seconds: result.seconds, channels, findings: findings(result.dsp, channels) };
 }
-function registerAudioTools(server) {
+async function measureAudio(bridge, seconds, pause) {
+  let reply = await bridge.call("measure_audio", { seconds });
+  if (reply.ok && reply.dsp) {
+    await pause(seconds * 1000);
+    reply = await bridge.call("measure_audio", { seconds });
+    if (reply.ok && reply.dsp && reply.seconds === 0)
+      return fail(CUT_SHORT, null);
+  }
+  return reply.ok ? json(audioReport(reply)) : fail(reply.error, null);
+}
+async function setAudio(bridge, on, pause) {
+  let state = await bridge.call("get_audio", {});
+  if (state.ok && state.dsp !== on) {
+    const asked = await bridge.call("set_audio", { on });
+    if (!asked.ok)
+      return fail(asked.error, null);
+    for (let i = 0;i < AUDIO_SWITCH.tries && state.ok && state.dsp !== on; i++) {
+      await pause(AUDIO_SWITCH.everyMs);
+      state = await bridge.call("get_audio", {});
+    }
+  }
+  return state.ok ? json({ dsp: state.dsp }) : fail(state.error, null);
+}
+function registerAudioTools(server, bridge) {
   server.registerTool("measure_audio", {
     title: "Measure audio output",
     description: "Meter what Max sends to channels 1 and 2 of the audio output for `seconds`: per channel `peak` and `rms` (linear, 1.0 = full scale) with `peak_dbfs` / `rms_dbfs` (null = silence), `dsp` (false: audio is off, nothing measured) and `findings` (audio off, silent, clipping, one channel silent). Level only: it says nothing about pitch or timbre. Never turns audio on — see set_audio.",
     inputSchema: strictObject({ seconds: number2().min(0.2).max(5).default(1).describe("How long to measure") }),
     annotations: READ
-  }, async (p) => {
-    let reply = await callBridge(BRIDGE_INFO, "measure_audio", p);
-    if (reply.ok && reply.dsp) {
-      await sleep2(p.seconds * 1000);
-      reply = await callBridge(BRIDGE_INFO, "measure_audio", p);
-      if (reply.ok && reply.dsp && reply.seconds === 0)
-        return fail(CUT_SHORT, null);
-    }
-    if (!reply.ok)
-      return fail(reply.error, null);
-    const report = audioReport(reply);
-    return report ? json(report) : fail(NO_AUDIO, null);
-  });
+  }, async ({ seconds }) => measureAudio(bridge, seconds, sleep2));
   server.registerTool("set_audio", {
     title: "Audio on/off",
     description: "Turn Max's audio (DSP) on or off; returns `dsp`, the state Max is in afterwards. Turning it on makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), check with measure_audio, and turn it off again unless the user wants it on.",
     inputSchema: strictObject({ on: boolean2() }),
     annotations: WRITE
-  }, async ({ on }) => {
-    let state = await callBridge(BRIDGE_INFO, "get_audio", {});
-    if (state.ok && state.metering && state.dsp !== on) {
-      const asked = await callBridge(BRIDGE_INFO, "set_audio", { on });
-      if (!asked.ok)
-        return fail(asked.error, null);
-      for (let i = 0;i < AUDIO_SWITCH.tries && state.ok && state.dsp !== on; i++) {
-        await sleep2(AUDIO_SWITCH.everyMs);
-        state = await callBridge(BRIDGE_INFO, "get_audio", {});
-      }
-    }
-    if (!state.ok)
-      return fail(state.error, null);
-    return state.metering ? json({ dsp: state.dsp }) : fail(NO_AUDIO, null);
-  });
+  }, async ({ on }) => setAudio(bridge, on, sleep2));
 }
 
 // src/server/tools/console.ts
-var NO_CONSOLE = bareBridge("read the Max console");
 function consoleReport(result, errorsOnly, limit) {
-  if (!result.capturing)
-    return null;
   const entries = errorsOnly ? result.entries.filter((e) => e.kind === "error") : result.entries;
   const skipped = Math.max(0, entries.length - limit);
   return { entries: entries.slice(skipped), skipped, next: result.next };
 }
-function registerConsoleTools(server) {
+function registerConsoleTools(server, bridge) {
   server.registerTool("get_console", {
     title: "Read Max console",
     description: "Lines Max printed to its console (the Max window): `kind` (error | message — warnings and plain posts are both `message`), `source` (the object that printed it) and `text`. The last `limit` lines; `skipped` says how many older ones were left out. Returns `next`: pass it as `after` to get only newer lines. Not captured: anything a [v8] object prints, its JavaScript errors included.",
@@ -20975,32 +21009,29 @@ function registerConsoleTools(server) {
     }),
     annotations: READ
   }, async ({ after, errors_only, limit }) => {
-    const reply = await callBridge(BRIDGE_INFO, "get_console", { after });
-    if (!reply.ok)
-      return fail(reply.error, null);
-    const report = consoleReport(reply, errors_only, limit);
-    return report ? json(report) : fail(NO_CONSOLE, null);
+    const reply = await bridge.call("get_console", { after });
+    return reply.ok ? json(consoleReport(reply, errors_only, limit)) : fail(reply.error, null);
   });
 }
 
 // src/server/tools/docs.ts
-import { readFileSync as readFileSync5 } from "node:fs";
+import { readFileSync as readFileSync6 } from "node:fs";
 
 // src/server/guide.ts
-import { existsSync as existsSync2 } from "node:fs";
+import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 var cached2 = null;
 function open(dbPath) {
   if (cached2?.path === dbPath)
     return cached2.db;
-  if (!existsSync2(dbPath))
+  if (!existsSync(dbPath))
     return null;
   const db = new DatabaseSync(dbPath, { readOnly: true });
   cached2 = { path: dbPath, db };
   return db;
 }
 function text(row, column) {
-  const value = row[column];
+  const value = Object(row)[column];
   return typeof value === "string" ? value : "";
 }
 var toHit = (row) => ({
@@ -21054,6 +21085,28 @@ function readGuide(dbPath, path, focus, maxChars) {
   return { ...page, text: body.slice(start, start + maxChars), truncated: true };
 }
 
+// src/server/maxpat.ts
+function convertMaxpat(raw) {
+  const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
+  return {
+    boxes: raw.patcher.boxes.map(({ box: b }) => ({
+      id: idOf.get(b.id) ?? b.id,
+      maxclass: b.maxclass,
+      text: b.text ?? "",
+      rect: b.patching_rect,
+      inlets: b.numinlets,
+      outlets: b.numoutlets,
+      selected: false,
+      subpatcher: b.maxclass === "newobj" && b.patcher?.classnamespace === "box"
+    })),
+    connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
+      const from = idOf.get(source[0]);
+      const to = idOf.get(destination[0]);
+      return from && to ? [{ from, outlet: source[1], to, inlet: destination[1] }] : [];
+    })
+  };
+}
+
 // src/server/help-patch.ts
 function helpTabs(raw) {
   return raw.patcher.boxes.flatMap(({ box: { patcher, patching_rect, text = "" } }) => {
@@ -21087,7 +21140,7 @@ function objectDocs(docs, name, item) {
     return fail(`No reference page for "${name}". Check the name with search_objects.`, null);
   if (item === null)
     return json(summaryOf(page));
-  const text = refpageItem(readFileSync5(page.file, "utf-8"), item);
+  const text = refpageItem(readFileSync6(page.file, "utf-8"), item);
   return text ? json({ name: page.name, item, text }) : fail(`"${page.name}" has no message/attribute/argument "${item}"`, null);
 }
 function objectHelp(docs, name, tab) {
@@ -21095,7 +21148,7 @@ function objectHelp(docs, name, tab) {
   if (path === null)
     return fail(`No help patch for "${name}". Check the name with search_objects.`, null);
   try {
-    const raw = JSON.parse(readFileSync5(path, "utf-8"));
+    const raw = JSON.parse(readFileSync6(path, "utf-8"));
     const tabs = helpTabs(raw);
     const names = tabs.map((t) => t.name);
     const shown = tab === null ? exampleTab(tabs) : tabs.find((t) => t.name === tab) ?? null;
@@ -21106,7 +21159,7 @@ function objectHelp(docs, name, tab) {
       path,
       tab: shown?.name ?? null,
       tabs: names,
-      ...describePatch(patch, { path: false, rect: false, warnings: true })
+      ...describeContent(patch, { rect: false })
     });
   } catch (e) {
     return fail(`Failed to read ${path}: ${e instanceof Error ? e.message : e}`, null);
@@ -21169,148 +21222,10 @@ function registerDocsTools(server) {
   });
 }
 
-// src/server/project-files.ts
-import { readFileSync as readFileSync6, statSync as statSync2 } from "node:fs";
-import { dirname as dirname3, extname, isAbsolute, join as join4 } from "node:path";
-var VOLUMES = "/Volumes";
-function stat(path) {
-  try {
-    return statSync2(path);
-  } catch {
-    return null;
-  }
-}
-var isFile = (path) => stat(path)?.isFile() ?? false;
-var modifiedAt = (path) => stat(path)?.mtimeMs ?? null;
-function identity(path) {
-  try {
-    const { dev, ino } = statSync2(path, { bigint: true });
-    return `${dev}:${ino}`;
-  } catch {
-    return null;
-  }
-}
-function sameFile(a, b) {
-  const one = identity(a);
-  return one !== null && one === identity(b);
-}
-var isInMaxApp = (path) => isInApp(path, process.platform);
-var posixPath = (path, volumes) => fromMaxPath(path, volumes, process.platform);
-var maxPath = (path, volumes) => toMaxPath(path, volumes, process.platform);
-function findProject(file) {
-  let folder = dirname3(file);
-  while (true) {
-    const project = namesIn(folder).find((name) => name.endsWith(".maxproj"));
-    if (project)
-      return join4(folder, project);
-    const parent = dirname3(folder);
-    if (parent === folder)
-      return null;
-    folder = parent;
-  }
-}
-function projectContents(project) {
-  try {
-    const { contents = {} } = JSON.parse(readFileSync6(project, "utf-8"));
-    return Object.entries(contents).flatMap(([group, files]) => Object.entries(files).map(([name, { singleton }]) => ({
-      name,
-      path: join4(dirname3(project), singleton?.projectrelativepath ?? group, name)
-    })));
-  } catch {
-    return [];
-  }
-}
-function fileNames({ object, file }) {
-  return object === "node.script" || extname(file) ? [file] : [file, `${file}.js`];
-}
-function locateScripts(files, volumes) {
-  const patch = files.patch.path === null ? null : posixPath(files.patch.path, volumes);
-  const project = patch === null ? null : findProject(patch);
-  const listed = project === null ? [] : projectContents(project);
-  const locate = (script) => {
-    const patcher = script.patcher === null ? null : posixPath(script.patcher, volumes);
-    const folders = [patch, patcher].flatMap((path) => path === null ? [] : [dirname3(path)]);
-    const names = fileNames(script).map((name) => posixPath(name, volumes));
-    const candidates = [
-      ...names.filter(isAbsolute),
-      ...folders.flatMap((folder) => names.filter((name) => !isAbsolute(name)).map((name) => join4(folder, name))),
-      ...listed.filter(({ name }) => names.includes(name)).map(({ path }) => path),
-      ...script.found === null ? [] : [posixPath(script.found, volumes)]
-    ];
-    return candidates.find(isFile) ?? null;
-  };
-  return { project, scripts: files.scripts.map((script) => ({ ...script, path: locate(script) })) };
-}
-
-// src/server/project-scripts.ts
+// src/server/code-objects.ts
 import { readdirSync as readdirSync3, realpathSync as realpathSync2 } from "node:fs";
-import { basename as basename3, dirname as dirname4, extname as extname2, isAbsolute as isAbsolute2, join as join5, relative, sep } from "node:path";
-var SCRIPTS_ALLOWED = ["1", "true"].includes(process.env["MAX_ALLOW_SCRIPTS"] ?? "");
-var SCRIPT_OBJECTS = [
-  {
-    name: "node.script",
-    extensions: [".js", ".mjs", ".cjs"],
-    attributes: ["args", "autostart", "defer", "restart", "watch"]
-  },
-  { name: "v8", extensions: [".js", ""], attributes: ["parameter_enable", "parameter_mappable"] }
-];
-var scriptObject = (name) => SCRIPT_OBJECTS.find((object) => object.name === name) ?? null;
-function isInside(folder, file) {
-  const path = relative(realpathSync2.native(folder), realpathSync2.native(file));
-  return path.split(sep)[0] !== ".." && !isAbsolute2(path);
-}
-function textRefusal({ name, extensions, attributes }, text) {
-  const [, file = "", ...rest] = text.split(/\s+/);
-  if (/["\\,;]/.test(text))
-    return `Quotes, backslashes, commas and semicolons are refused in a ${name} box: Max reads them in its own way. Use a file name and arguments without them, and without spaces.`;
-  if (file.startsWith("@") || !Number.isNaN(Number(file)))
-    return `The first argument of ${name} has to be its script file, before any attribute: "${name} my-script.js".`;
-  if (/[/:]/.test(file))
-    return `"${file}" is a path. Write the file name alone: Max finds it beside the patch or by the .maxproj.`;
-  if (!extensions.includes(extname2(file)))
-    return `"${file}" is not a script ${name} may run here: ${extensions.filter(Boolean).join(", ")} only.`;
-  const unsafe = rest.find((word) => word.startsWith("@") && !attributes.includes(word.slice(1)));
-  return unsafe ? `${unsafe} is not allowed in a ${name} box, only ${attributes.map((attribute) => `@${attribute}`).join(", ")}. Leave it out, or ask the user to set it by hand.` : null;
-}
-function fileRefusal(file, patch) {
-  const project = findProject(patch);
-  const names = extname2(file) ? [file] : [file, `${file}.js`];
-  const listed = project === null ? [] : projectContents(project).filter(({ name }) => names.includes(name));
-  const found = [...names.map((name) => join5(dirname4(patch), name)), ...listed.map(({ path }) => path)].filter(isFile);
-  if (found.length === 0)
-    return project === null ? `There is no ${file} beside the patch, in ${dirname4(patch)}. Write the file there first.` : `Max would not find ${file}: it is not beside the patch, in ${dirname4(patch)}, and ${project} lists no such file. Write it beside the patch, or list it in the .maxproj under contents → code, with its folder in singleton.projectrelativepath ("./code").`;
-  const folder = dirname4(project ?? patch);
-  for (const path of found) {
-    if (!readdirSync3(dirname4(path)).includes(basename3(path)))
-      return `${path} is spelled differently on disk. Use the exact file name, letter case included.`;
-    if (!isInside(folder, path))
-      return `${path} is really ${realpathSync2.native(path)}, outside the project folder ${folder}. Only scripts of the project are allowed: put the file itself there.`;
-  }
-  return null;
-}
-function scriptRefusal(object, { text }, files, volumes) {
-  const refused = textRefusal(object, text);
-  if (refused !== null)
-    return refused;
-  if (files.patch.path === null)
-    return "The patch was never saved, so it has no folder to take the script from. Ask the user to save it once (File > Save).";
-  const [, file = ""] = text.split(/\s+/);
-  return fileRefusal(file, posixPath(files.patch.path, volumes));
-}
-
-// src/server/tools/editing.ts
-var PREFIX = /^(message|msg|comment)\b\s*/;
-function kindOf(prefix) {
-  return prefix === "comment" ? "comment" : "message";
-}
-function toBoxSpec(text, box) {
-  const content = text.trim();
-  const m = PREFIX.exec(content);
-  const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
-  if (kind === "object")
-    return { box: kind, text: content.replace(/[\s\p{Cc}]/gu, " ").trim() };
-  return { box: kind, text: m?.[1] && kindOf(m[1]) === kind ? content.slice(m[0].length) : content };
-}
+import { basename as basename3, dirname as dirname3, extname as extname2, isAbsolute as isAbsolute2, relative, sep } from "node:path";
+var scriptsAllowed = () => ["1", "true"].includes(process.env["MAX_ALLOW_SCRIPTS"] ?? "");
 var RUNS_CODE = new Set([
   "js",
   "jsui",
@@ -21325,6 +21240,14 @@ var RUNS_CODE = new Set([
   "jit.gl.lua",
   "newobj"
 ]);
+var SCRIPT_OBJECTS = [
+  {
+    name: "node.script",
+    extensions: [".js", ".mjs", ".cjs"],
+    attributes: ["args", "autostart", "defer", "restart", "watch"]
+  },
+  { name: "v8", extensions: [".js", ""], attributes: ["parameter_enable", "parameter_mappable"] }
+];
 function codeObject({ box, text }) {
   if (box !== "object")
     return null;
@@ -21335,26 +21258,67 @@ function codeObject({ box, text }) {
   });
   return names.find((name) => RUNS_CODE.has(name)) ?? null;
 }
-function refusal(spec) {
+var scriptObject = (name) => SCRIPT_OBJECTS.find((object) => object.name === name) ?? null;
+function textRefusal({ name, extensions, attributes }, text) {
+  const [, file = "", ...rest] = text.split(/\s+/);
+  if (/["\\,;]/.test(text))
+    return `Quotes, backslashes, commas and semicolons are refused in a ${name} box: Max reads them in its own way. Use a file name and arguments without them, and without spaces.`;
+  if (file.startsWith("@") || !Number.isNaN(Number(file)))
+    return `The first argument of ${name} has to be its script file, before any attribute: "${name} my-script.js".`;
+  if (/[/:]/.test(file))
+    return `"${file}" is a path. Write the file name alone: Max finds it beside the patch or by the .maxproj.`;
+  if (!extensions.includes(extname2(file)))
+    return `"${file}" is not a script ${name} may run here: ${extensions.filter(Boolean).join(", ")} only.`;
+  const unsafe = rest.find((word) => word.startsWith("@") && !attributes.includes(word.slice(1)));
+  return unsafe ? `${unsafe} is not allowed in a ${name} box, only ${attributes.map((attribute) => `@${attribute}`).join(", ")}. Leave it out, or ask the user to set it by hand.` : null;
+}
+function isInside(folder, file) {
+  const path = relative(realpathSync2.native(folder), realpathSync2.native(file));
+  return path.split(sep)[0] !== ".." && !isAbsolute2(path);
+}
+function fileRefusal({ name }, file, patch) {
+  const project = findProject(patch);
+  const found = scriptFiles(name, file, [patch], projectContents(project));
+  if (found.length === 0)
+    return project === null ? `There is no ${file} beside the patch, in ${dirname3(patch)}. Write the file there first.` : `Max would not find ${file}: it is not beside the patch, in ${dirname3(patch)}, and ${project} lists no such file. Write it beside the patch, or list it in the .maxproj under contents → code, with its folder in singleton.projectrelativepath ("./code").`;
+  const folder = dirname3(project ?? patch);
+  for (const path of found) {
+    if (!readdirSync3(dirname3(path)).includes(basename3(path)))
+      return `${path} is spelled differently on disk. Use the exact file name, letter case included.`;
+    if (!isInside(folder, path))
+      return `${path} is really ${realpathSync2.native(path)}, outside the project folder ${folder}. Only scripts of the project are allowed: put the file itself there.`;
+  }
+  return null;
+}
+function refusal(spec, files, volumes) {
   const name = codeObject(spec);
   if (name === null)
     return null;
-  const refused = `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.`;
-  return scriptObject(name) ? `${refused} Or the user can allow scripts of the patch's project: MAX_ALLOW_SCRIPTS=1 in the environment of this MCP server.` : refused;
+  const script = scriptObject(name);
+  if (script === null || files === null) {
+    const refused = `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.`;
+    return script === null ? refused : `${refused} Or the user can allow scripts of the patch's project: MAX_ALLOW_SCRIPTS=1 in the environment of this MCP server.`;
+  }
+  if (!files.ok)
+    return files.error;
+  const refused = textRefusal(script, spec.text);
+  if (refused !== null)
+    return refused;
+  if (files.patch.path === null)
+    return "The patch was never saved, so it has no folder to take the script from. Ask the user to save it once (File > Save).";
+  const [, file = ""] = spec.text.split(/\s+/);
+  return fileRefusal(script, file, posixPath(files.patch.path, volumes));
 }
-async function refusals(infoPath, specs, scriptsAllowed) {
-  const allowedObject = (spec) => scriptsAllowed ? scriptObject(codeObject(spec)) : null;
-  const files = specs.some(allowedObject) ? await callBridge(infoPath, "get_files", {}) : null;
-  return specs.map((spec) => {
-    const object = allowedObject(spec);
-    if (object === null || files === null)
-      return refusal(spec);
-    return files.ok ? scriptRefusal(object, spec, files, VOLUMES) : files.error;
-  });
+async function refusals(bridge, specs) {
+  const askFiles = scriptsAllowed() && specs.some((spec) => scriptObject(codeObject(spec)) !== null);
+  const files = askFiles ? await bridge.call("get_files", {}) : null;
+  return specs.map((spec) => refusal(spec, files, VOLUMES));
 }
+
+// src/server/port-hints.ts
 var NOTE = "Ports as documented for the object's defaults. Objects whose ports depend on their arguments (pack, route, trigger…) may have more or fewer.";
-function portHints(cords, ctx, reference) {
-  const classOf = new Map(ctx.boxes.map((b) => [b.id, className(b)]));
+function portHints(cords, { boxes }, reference) {
+  const classOf = new Map(boxes.map((b) => [b.id, className(b)]));
   const outlets = {};
   const inlets = {};
   for (const cord of cords) {
@@ -21372,8 +21336,24 @@ function portHints(cords, ctx, reference) {
   const found = Object.keys(outlets).length + Object.keys(inlets).length;
   return found ? { outlets, inlets, note: NOTE } : null;
 }
-var placeOf = (context) => ({ patch: context.patch, path: context.path, ...warningsOf(context) });
-var done = (context) => json({ ok: true, ...placeOf(context) });
+
+// src/server/tools/editing.ts
+var PREFIX = /^(message|msg|comment)\b\s*/;
+function kindOf(prefix) {
+  return prefix === "comment" ? "comment" : "message";
+}
+function toBoxSpec(text, box) {
+  const content = text.trim();
+  const m = PREFIX.exec(content);
+  const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
+  if (kind === "object")
+    return { box: kind, text: content.replace(/[\s\p{Cc}]/gu, " ").trim() };
+  return { box: kind, text: m?.[1] && kindOf(m[1]) === kind ? content.slice(m[0].length) : content };
+}
+async function change(bridge, type, params) {
+  const reply = await bridge.call(type, params);
+  return reply.ok ? json(describeEdit(reply.context)) : fail(reply.error, null);
+}
 function creationReport({ context, ...result }, refused, reference) {
   const created = new Map(result.objects.map((o) => [o.name, o.id]));
   const idOf = (ref) => created.get(ref) ?? ref;
@@ -21394,10 +21374,10 @@ var CORD = strictObject({
   to: string2().describe("Destination object id"),
   inlet: PORT
 });
-function registerEditingTools(server) {
+function registerEditingTools(server, bridge) {
   server.registerTool("create_objects", {
     title: "Create boxes",
-    description: "Create boxes and patchcords in ONE call. A box is called by its `name` in `connections`, and that becomes its id (with a number added when it is taken: the ids are in the answer); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects. The answer names the `patch` and the subpatcher `path` it all went to. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
+    description: "Create boxes and patchcords in ONE call. A box is called by its `name` in `connections`, and that becomes its id (with a number added when it is taken: the ids are in the answer); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects. The answer names the `patch` and the `level` in it that it all went to. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
     inputSchema: strictObject({
       objects: array(strictObject({
         text: string2().describe("Object text as typed into the box: 'cycle~ 440', or message/comment content"),
@@ -21418,18 +21398,18 @@ function registerEditingTools(server) {
       x,
       y
     }));
-    const errors = await refusals(BRIDGE_INFO, boxes, SCRIPTS_ALLOWED);
+    const errors = await refusals(bridge, boxes);
     const checked = boxes.map((box, i) => ({ box, error: errors[i] ?? null }));
     const refused = checked.flatMap(({ box, error }) => error === null ? [] : [{ name: box.name, error }]);
     const allowed = checked.flatMap(({ box, error }) => error === null ? [box] : []);
     if (allowed.length + connections.length === 0)
       return someFailed({ objects: refused, connections: [] }, {});
-    const reply = await callBridge(BRIDGE_INFO, "create_objects", { objects: allowed, connections });
+    const reply = await bridge.call("create_objects", { objects: allowed, connections });
     if (!reply.ok)
       return fail(reply.error, null);
     const { ports, failed, ...built } = creationReport(reply, refused, reference);
-    const body = { ...built, ...ports ? { ports } : null, ...placeOf(reply.context) };
-    return failed.objects.length + failed.connections.length ? someFailed(failed, body) : json({ ok: true, ...body, failed });
+    const body = { ...built, ...ports ? { ports } : null, ...describeEdit(reply.context) };
+    return failed.objects.length + failed.connections.length ? someFailed(failed, body) : json({ ...body, failed });
   });
   server.registerTool("connect_objects", {
     title: "Connect",
@@ -21437,10 +21417,10 @@ function registerEditingTools(server) {
     inputSchema: CORD,
     annotations: WRITE
   }, async (cord) => {
-    const reply = await callBridge(BRIDGE_INFO, "connect_objects", cord);
+    const reply = await bridge.call("connect_objects", cord);
     if (reply.ok)
-      return done(reply.context);
-    const live = await callBridge(BRIDGE_INFO, "get_context", {});
+      return json(describeEdit(reply.context));
+    const live = await bridge.call("get_context", {});
     const ports = live.ok ? portHints([cord], live.context, reference) : null;
     return fail(reply.error, ports ? { ports } : null);
   });
@@ -21449,25 +21429,19 @@ function registerEditingTools(server) {
     description: "Remove the patchcord from:outlet → to:inlet (objects stay).",
     inputSchema: CORD,
     annotations: DESTROY
-  }, async (cord) => {
-    const reply = await callBridge(BRIDGE_INFO, "disconnect_objects", cord);
-    return reply.ok ? done(reply.context) : fail(reply.error, null);
-  });
+  }, async (cord) => change(bridge, "disconnect_objects", cord));
   server.registerTool("delete_object", {
     title: "Delete box",
     description: "Delete a box and its patchcords.",
     inputSchema: strictObject({ id: string2() }),
     annotations: DESTROY
-  }, async ({ id }) => {
-    const reply = await callBridge(BRIDGE_INFO, "delete_object", { id });
-    return reply.ok ? done(reply.context) : fail(reply.error, null);
-  });
+  }, async (p) => change(bridge, "delete_object", p));
 }
 
 // src/server/tools/files.ts
 import { extname as extname3, isAbsolute as isAbsolute3 } from "node:path";
 import { setTimeout as sleep3 } from "node:timers/promises";
-var WINDOW_CHANGE = { forMs: 1e4, everyMs: 250 };
+var WINDOW_CHANGE = { forMs: 5000, everyMs: 250 };
 var FILE_WRITE = { forMs: 3000, everyMs: 100 };
 var AFTER_SAVE_MS = 1500;
 var PROCESS = { change: { forMs: 5000, everyMs: 100 }, hold: { forMs: 1500, everyMs: 700 } };
@@ -21491,108 +21465,109 @@ async function waitFor(wait, ask, isIt) {
   };
   return Promise.race([look(), deadline]);
 }
-function projectReport(files, volumes) {
-  const posix = (path) => path === null ? null : posixPath(path, volumes);
-  const { project, scripts } = locateScripts(files, volumes);
+function projectReport(files) {
+  const { project, scripts } = locateScripts(files, VOLUMES);
   return {
-    patch: { ...files.patch, path: posix(files.patch.path) },
+    patch: patchOnDisk(files.patch),
     project,
-    abstractions: files.patchers.map(({ path, unsaved }) => ({ path: posixPath(path, volumes), unsaved })).filter(({ path }) => !isInMaxApp(path)),
-    scripts: scripts.filter(({ path }) => path === null || !isInMaxApp(path)).map(({ object, file, path, patcher, running }) => ({ object, file, path, patcher: posix(patcher), running }))
+    abstractions: files.patchers.map(({ path, unsaved }) => ({ path: onDisk(path), unsaved })).filter(({ path }) => !isInMaxApp(path)),
+    scripts: scripts.filter(({ path }) => path === null || !isInMaxApp(path)).map(({ object, file, path, patcher, running }) => ({
+      object,
+      file,
+      path,
+      patcher: patcher === null ? null : onDisk(patcher),
+      running
+    }))
   };
 }
-async function getProjectFiles(infoPath) {
-  const files = await callBridge(infoPath, "get_files", {});
-  return files.ok ? json(projectReport(files, VOLUMES)) : fail(files.error, null);
+async function getProjectFiles(bridge) {
+  const files = await bridge.call("get_files", {});
+  return files.ok ? json(projectReport(files)) : fail(files.error, null);
 }
-async function choose(infoPath, path) {
-  const reply = await callBridge(infoPath, "select_patch", { title: null, path });
-  if (!reply.ok)
-    return reply;
-  const chosen = reply.patches.find((patch) => patch.path === path);
-  return { ok: true, title: chosen?.title ?? "", path: onDisk(path) };
+async function choose(bridge, { title, path }) {
+  const reply = await bridge.call("select_patch", { title: null, path });
+  return reply.ok ? { ok: true, patch: patchOnDisk({ title, path }) } : reply;
 }
-async function openAndChoose(infoPath, path, wait) {
+var findOpen = (patches, file) => patches.find(({ path }) => path !== null && sameFile(onDisk(path), file)) ?? null;
+async function openAndChoose(bridge, path, wait) {
   const file = onDisk(path);
-  const asked = await callBridge(infoPath, "open_patch", { path });
-  if (!asked.ok)
-    return asked;
-  const listed = await waitFor(wait, () => callBridge(infoPath, "list_patches", {}), (reply) => reply.ok && findOpen(reply.patches, file) !== null);
+  const opening = await bridge.call("open_patch", { path });
+  if (!opening.ok)
+    return opening;
+  const listed = opening.asked ? await waitFor(wait, () => bridge.call("list_patches", {}), (reply) => reply.ok && findOpen(reply.patches, file) !== null) : null;
   const open = listed?.ok ? findOpen(listed.patches, file) : null;
   if (open !== null)
-    return choose(infoPath, open);
+    return choose(bridge, open);
   return {
     ok: false,
-    error: `Max was asked to open ${file}, but its window was not seen in ${wait.forMs / 1000} s. Often it is open, in front of the bridge's window, where it can't be seen while Max is in the background: ask the user to click Max, then check list_patches. Else see get_console. Edits are locked to this patch: until it is seen, commands are refused.`
+    error: `Max was asked to open ${file}, but its window is not seen yet. Most likely the patch is open, and Max shows it when the user is back at Max: ask the user to go there, then check list_patches. Do not repeat open_patch. Edits are locked to this patch, and refused until it is seen. If Max could not open the file, get_console says why.`
   };
 }
-function findOpen(patches, file) {
-  return patches.flatMap(({ path }) => path === null ? [] : [path]).find((path) => sameFile(onDisk(path), file)) ?? null;
-}
-async function openPatch(infoPath, file, wait) {
+async function openPatch(bridge, file, wait) {
   const path = onDisk(file);
   if (!isAbsolute3(path) || extname3(path) !== ".maxpat")
     return fail(`Not the absolute path of a .maxpat file: ${path}`, null);
   if (!isFile(path))
     return fail(`There is no file ${path}`, null);
-  const listed = await callBridge(infoPath, "list_patches", {});
+  const listed = await bridge.call("list_patches", {});
   if (!listed.ok)
     return fail(listed.error, null);
   const open = findOpen(listed.patches, path);
-  const chosen = open === null ? await openAndChoose(infoPath, maxPath(path, VOLUMES), wait) : await choose(infoPath, open);
+  const chosen = open === null ? await openAndChoose(bridge, maxPath(path, VOLUMES), wait) : await choose(bridge, open);
   if (!chosen.ok)
     return fail(chosen.error, null);
-  return json({ patch: { title: chosen.title, path: chosen.path }, already_open: open !== null });
+  return json({ patch: chosen.patch, already_open: open !== null });
 }
-async function savePatch(infoPath, wait, afterSaveMs) {
-  const files = await callBridge(infoPath, "get_files", {});
+async function savePatch(bridge, wait, afterSaveMs) {
+  const files = await bridge.call("get_files", {});
   if (!files.ok)
     return fail(files.error, null);
   const before = files.patch.path === null ? null : modifiedAt(onDisk(files.patch.path));
-  const saved = await callBridge(infoPath, "save_patch", {});
+  const saved = await bridge.call("save_patch", {});
   if (!saved.ok)
     return fail(saved.error, null);
-  const path = onDisk(saved.path);
-  if (saved.path !== files.patch.path)
+  const patch = patchOnDisk(saved.patch);
+  const { path } = patch;
+  if (saved.patch.path !== files.patch.path)
     return fail(`The user went to another patch meanwhile, and save_patch went to that one: ${path}. Lock the patch you mean with select_patch and save again.`, null);
   if (!saved.asked)
-    return json({ path, saved: false });
+    return json({ patch, saved: false });
   const written = await waitFor(wait, async () => modifiedAt(path), (at) => at !== null && at !== before);
   if (written !== null) {
     await sleep3(afterSaveMs);
-    return json({ path, saved: true });
+    return json({ patch, saved: true });
   }
   return fail(`Max was asked to save ${path}, but the file did not change in ${wait.forMs / 1000} s: take the edits as unsaved. Max may be showing a dialog, or the file may be write-protected: see get_console and ask the user to look at Max.`, null);
 }
-async function reloadPatch(infoPath, wait) {
-  const files = await callBridge(infoPath, "get_files", {});
+async function reloadPatch(bridge, wait) {
+  const files = await bridge.call("get_files", {});
   if (!files.ok)
     return fail(files.error, null);
   const before = files.patch.path;
   if (before !== null && !isFile(onDisk(before)))
     return fail(`${onDisk(before)} is not on disk any more: the patch would close and could not open again.`, null);
-  const closed = await callBridge(infoPath, "close_patch", {});
+  const closed = await bridge.call("close_patch", {});
   if (!closed.ok)
     return fail(closed.error, null);
-  const path = onDisk(closed.path);
-  const gone = await waitFor(wait, () => callBridge(infoPath, "list_patches", {}), (reply) => reply.ok && !reply.patches.some((patch) => patch.path === closed.path));
+  const { path } = patchOnDisk(closed.patch);
+  const gone = await waitFor(wait, () => bridge.call("list_patches", {}), (reply) => reply.ok && !reply.patches.some((patch) => patch.path === closed.patch.path));
   if (gone === null)
     return fail(`Max was asked to close ${path}, but it was still open after ${wait.forMs / 1000} s, so it was not opened again. Max may be showing a dialog: ask the user to look. Then check list_patches; open_patch opens the file, or chooses it when it is open.`, null);
-  const chosen = await openAndChoose(infoPath, closed.path, wait);
+  const chosen = await openAndChoose(bridge, closed.patch.path, wait);
   if (!chosen.ok)
-    return fail(`The patch was closed, and was not seen open again: ${path}. ${chosen.error}`, null);
-  return json({ patch: { title: chosen.title, path: chosen.path } });
+    return fail(`The patch ${path} was closed. ${chosen.error}`, null);
+  return json({ patch: chosen.patch });
 }
 var SEE_STDERR = "What node printed about it is not in the Max console: run `node --check` on the file with your own tools, or ask the user to connect the right outlet of the box to a [print], then restart it again and read get_console.";
-async function restartProcesses(infoPath, path, scripts, wait) {
-  const stopped = await callBridge(infoPath, "control_script", { scripts, action: "stop" });
+async function restartProcesses(bridge, path, scripts, wait) {
+  const stopped = await bridge.call("control_script", { scripts, action: "stop" });
   if (!stopped.ok)
     return stopped;
   const { boxes } = stopped;
   if (boxes === 0)
     return { ok: false, error: TARGET_CHANGED };
   const problem = async (limit, running, late) => {
-    const state = await waitFor(limit, () => callBridge(infoPath, "get_running", { scripts }), (state) => !state.ok || state.boxes === boxes && state.running === running);
+    const state = await waitFor(limit, () => bridge.call("get_script_state", { scripts }), (state) => !state.ok || state.boxes === boxes && state.running === running);
     if (state === null)
       return late;
     return state.ok ? null : state.error;
@@ -21601,16 +21576,16 @@ async function restartProcesses(infoPath, path, scripts, wait) {
   const alive = await problem(wait.change, 0, `Max did not report it stopped in ${seconds}.`);
   if (alive)
     return { ok: false, error: `${path} was told to stop, and was not started again. ${alive}` };
-  const started = await callBridge(infoPath, "control_script", { scripts, action: "start" });
+  const started = await bridge.call("control_script", { scripts, action: "start" });
   if (!started.ok)
     return { ok: false, error: `${path} was stopped, and was not started again. ${started.error}` };
   const dead = await problem(wait.change, boxes, `Max did not report it running in ${seconds}. ${SEE_STDERR}`) ?? await problem(wait.hold, boxes, `It ended right after the start. ${SEE_STDERR}`);
   return dead ? { ok: false, error: `${path} was stopped and started, but does not run. ${dead}` } : { ok: true, boxes };
 }
-async function restartScript(infoPath, path, wait) {
+async function restartScript(bridge, path, wait) {
   if (!isAbsolute3(path) || !isFile(path))
     return fail(`Not the absolute path of an existing file: ${path}`, null);
-  const files = await callBridge(infoPath, "get_files", {});
+  const files = await bridge.call("get_files", {});
   if (!files.ok)
     return fail(files.error, null);
   const used = locateScripts(files, VOLUMES).scripts.filter((script) => script.path !== null && sameFile(script.path, path));
@@ -21620,7 +21595,7 @@ async function restartScript(infoPath, path, wait) {
   let boxes = 0;
   let running = null;
   if (used.some(({ object }) => object !== "node.script")) {
-    const compiled = await callBridge(infoPath, "compile_script", { scripts, path });
+    const compiled = await bridge.call("compile_script", { scripts, path });
     if (!compiled.ok)
       return fail(compiled.error, null);
     if (compiled.boxes === 0)
@@ -21628,7 +21603,7 @@ async function restartScript(infoPath, path, wait) {
     boxes += compiled.boxes;
   }
   if (used.some(({ object }) => object === "node.script")) {
-    const restarted = await restartProcesses(infoPath, path, scripts, wait);
+    const restarted = await restartProcesses(bridge, path, scripts, wait);
     if (!restarted.ok)
       return fail(restarted.error, null);
     boxes += restarted.boxes;
@@ -21636,120 +21611,137 @@ async function restartScript(infoPath, path, wait) {
   }
   return json({ path, boxes, running });
 }
-function registerFileTools(server) {
+function registerFileTools(server, bridge) {
   server.registerTool("get_project_files", {
     title: "Project files",
     description: "Where the patch being edited is on disk, to edit its code with your own file tools: `patch`, `project` (the .maxproj it belongs to), `abstractions` (patcher files loaded inside it, at any depth) and `scripts` (js, v8, jsui, v8ui, node.script: `file` as the box names it, `path` on disk, null when not found; `patcher` is the file the box is in; `running` for node.script: what Max reports, which can be wrong for a box that started two processes). `unsaved: true`: Max has changes that are not in the file — edits, or only its mark on a patcher whose node.script or v8 file changed on disk. Check it before you write a .maxpat: about a second later Max reads the file by itself, in place of its unsaved changes. Files that ship with Max are left out.",
     inputSchema: strictObject({}),
     annotations: READ
-  }, async () => getProjectFiles(BRIDGE_INFO));
+  }, async () => getProjectFiles(bridge));
   server.registerTool("open_patch", {
     title: "Open patch",
-    description: "Open a .maxpat file in Max and lock edits to it, as select_patch does; a patch that is open already is only chosen. Opening starts the patch — loadbang, node.script with autostart, sound if audio is on: tell the user first. Until its window is seen, edits are refused rather than go to another patch.",
+    description: "Open a .maxpat file in Max and lock edits to it, as select_patch does; a patch that is open already is only chosen. Opening starts the patch — loadbang, node.script with autostart, sound if audio is on: tell the user first. Until its window is seen, edits are refused rather than go to another patch. When it is not seen in time, the patch is most likely open all the same and shows up when the user is back at Max: do not repeat open_patch.",
     inputSchema: strictObject({ path: string2().describe("Absolute path of the .maxpat file") }),
     annotations: WRITE
-  }, async ({ path }) => openPatch(BRIDGE_INFO, path, WINDOW_CHANGE));
+  }, async ({ path }) => openPatch(bridge, path, WINDOW_CHANGE));
   server.registerTool("save_patch", {
     title: "Save patch",
     description: "Save the patch being edited to its file, overwriting it with what Max has. Without unsaved edits in Max the file is not touched (`saved: false`). Do not call it right after you wrote the file: wait 2 s, until Max has read it. Saves the patch itself, not the abstractions inside it. A patch that was never saved the user has to save once.",
     inputSchema: strictObject({}),
     annotations: DESTROY
-  }, async () => savePatch(BRIDGE_INFO, FILE_WRITE, AFTER_SAVE_MS));
+  }, async () => savePatch(bridge, FILE_WRITE, AFTER_SAVE_MS));
   server.registerTool("reload_patch", {
     title: "Reload patch",
     description: "Close the patch being edited and open it again from its file, to start all of it anew, loadbang included. Not needed to take a .maxpat you wrote: Max reads it by itself in about a second. Interrupts sound and node.script processes: tell the user first. Refused when `unsaved` is true for the patch or a file inside it (see get_project_files): the user decides what to do with that. You are at the top level afterwards, and ids are new: read the patch again.",
     inputSchema: strictObject({}),
     annotations: RESTART
-  }, async () => reloadPatch(BRIDGE_INFO, WINDOW_CHANGE));
+  }, async () => reloadPatch(bridge, WINDOW_CHANGE));
   server.registerTool("restart_script", {
     title: "Restart script",
     description: "Make every box of the patch that runs this script file take it from disk again. node.script: the process is stopped and started with the arguments in the box's `args` attribute (not those of a `script start …` message in the patch), and its state is lost. js, v8, jsui, v8ui: read from disk and compiled. Returns `boxes`, how many, and `running` (null without node.script): true when the process still runs a moment after the start. Errors of js and jsui are in get_console; those of v8 and what node prints are not.",
     inputSchema: strictObject({ path: string2().describe("Absolute path, from get_project_files → scripts") }),
     annotations: RESTART
-  }, async ({ path }) => restartScript(BRIDGE_INFO, path, PROCESS));
+  }, async ({ path }) => restartScript(bridge, path, PROCESS));
 }
 
 // src/server/tools/navigation.ts
-async function navigate(type, params) {
-  const reply = await callBridge(BRIDGE_INFO, type, params);
-  return reply.ok ? json(describePatch(reply.context, FULL)) : fail(reply.error, null);
+async function navigate(bridge, type, params) {
+  const reply = await bridge.call(type, params);
+  return reply.ok ? json(describePatch(reply.context)) : fail(reply.error, null);
 }
-async function patches(type, params) {
-  const reply = await callBridge(BRIDGE_INFO, type, params);
-  if (!reply.ok)
-    return fail(reply.error, null);
-  const onDisk = (path) => path === null ? null : posixPath(path, VOLUMES);
-  return json({ patches: reply.patches.map((patch) => ({ ...patch, path: onDisk(patch.path) })) });
+async function patches(bridge, type, params) {
+  const reply = await bridge.call(type, params);
+  return reply.ok ? json({ patches: reply.patches.map(patchOnDisk) }) : fail(reply.error, null);
 }
-function registerNavigationTools(server) {
+function registerNavigationTools(server, bridge) {
   server.registerTool("list_patches", {
     title: "Open patches",
     description: "Patcher windows open in Max that can be edited: `title`, `path` (its file, null when never saved), and `target: true` for the one edits go to (on none: the chosen patch is closed, and edits are refused). A patch opened while Max is in the background can be missing: it shows up once Max has been in front.",
     inputSchema: strictObject({}),
     annotations: READ
-  }, async () => patches("list_patches", {}));
+  }, async () => patches(bridge, "list_patches", {}));
   server.registerTool("select_patch", {
     title: "Choose patch",
-    description: "Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Edits never move to another patch by themselves: when the chosen one is closed, they are refused. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
+    description: "Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Either way you are at the top level of the patch afterwards. Edits never move to another patch by themselves: when the chosen one is closed, they are refused. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
     inputSchema: strictObject({ title: string2().nullable().describe("Exact title from list_patches, or null") }),
     annotations: WRITE
-  }, async ({ title }) => patches("select_patch", { title, path: null }));
+  }, async ({ title }) => patches(bridge, "select_patch", { title, path: null }));
   server.registerTool("open_subpatcher", {
     title: "Enter subpatcher",
     description: "Go into a subpatcher box (`subpatcher: true`) of the current level. Every tool then reads and edits that level until close_subpatcher. Returns the level, as get_patch_context does.",
     inputSchema: strictObject({ id: string2().describe("Id of the subpatcher box") }),
     annotations: WRITE
-  }, async (p) => navigate("open_subpatcher", p));
+  }, async (p) => navigate(bridge, "open_subpatcher", p));
   server.registerTool("close_subpatcher", {
     title: "Leave subpatcher",
     description: "Go up one level. Returns that level, as get_patch_context does.",
     inputSchema: strictObject({}),
     annotations: WRITE
-  }, async () => navigate("close_subpatcher", {}));
+  }, async () => navigate(bridge, "close_subpatcher", {}));
 }
 
 // src/server/tools/reading.ts
-async function withContext(fn) {
-  const reply = await callBridge(BRIDGE_INFO, "get_context", {});
-  return reply.ok ? fn(reply.context, reply.note) : fail(reply.error, null);
+async function withContext(bridge, fn) {
+  const reply = await bridge.call("get_context", {});
+  return reply.ok ? fn(reply) : fail(reply.error, null);
 }
-function registerReadingTools(server) {
+function registerReadingTools(server, bridge) {
   server.registerTool("get_patch_context", {
     title: "Read patch",
-    description: "The live patch being edited: `patch` (window title), `path` (the subpatchers entered, empty at the top level), objects (id, maxclass, text, rect [x,y,w,h], `subpatcher: true` when open_subpatcher can enter it), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live — see get_object_docs. Call first.",
+    description: "The live patch being edited: `patch` (window `title`, and `path`, its file on disk, null when never saved), `level` (names of the subpatchers entered, empty at the top level), objects (id, maxclass, text, rect [x,y,w,h], `subpatcher: true` when open_subpatcher can enter it), connections {from, outlet, to, inlet} and warnings. Inlet/outlet counts aren't available live — see get_object_docs. Call first.",
     inputSchema: strictObject({}),
     annotations: READ
-  }, async () => withContext((ctx, note) => json({ ...describePatch(ctx, FULL), ...note ? { note } : {} })));
+  }, async () => withContext(bridge, ({ context, note }) => json({ ...describePatch(context), ...note ? { note } : {} })));
   server.registerTool("get_object_connections", {
     title: "Object connections",
     description: "Inputs and outputs of one object by id.",
     inputSchema: strictObject({ id: string2().describe("Object id from get_patch_context") }),
     annotations: READ
-  }, async ({ id }) => withContext((ctx) => {
-    const p = describePatch(ctx, { path: false, rect: true, warnings: false });
-    const obj = p.objects.find((o) => o.id === id);
-    if (!obj)
-      return fail(`Object "${id}" not found. Ids: ${p.objects.map((o) => o.id).join(", ")}`, null);
+  }, async ({ id }) => withContext(bridge, ({ context }) => {
+    const { objects, connections } = describeContent(context, { rect: true });
+    const object = objects.find((o) => o.id === id);
+    if (!object)
+      return fail(`Object "${id}" not found. Ids: ${objects.map((o) => o.id).join(", ")}`, null);
     return json({
-      object: obj,
-      inputs: p.connections.filter((c) => c.to === id),
-      outputs: p.connections.filter((c) => c.from === id)
+      object,
+      inputs: connections.filter((c) => c.to === id),
+      outputs: connections.filter((c) => c.from === id)
     });
   }));
 }
 
-// src/server/mcp-server.ts
-function createServer() {
+// src/server/create-server.ts
+function createServer(bridge) {
   const server = new McpServer({ name: "max-msp", title: "Max Assistant", version: package_info_default.version }, { instructions: INSTRUCTIONS });
-  registerReadingTools(server);
-  registerConsoleTools(server);
-  registerAudioTools(server);
-  registerNavigationTools(server);
-  registerFileTools(server);
+  registerReadingTools(server, bridge);
+  registerConsoleTools(server, bridge);
+  registerAudioTools(server, bridge);
+  registerNavigationTools(server, bridge);
+  registerFileTools(server, bridge);
   registerDocsTools(server);
-  registerEditingTools(server);
-  registerResources(server);
+  registerEditingTools(server, bridge);
+  registerResources(server, bridge);
   registerPrompts(server);
   return server;
 }
-serveStdio(createServer);
+
+// src/server/package-root.ts
+import { existsSync as existsSync2 } from "node:fs";
+import { dirname as dirname4, join as join4 } from "node:path";
+function packageRoot(from) {
+  let dir = dirname4(from);
+  while (true) {
+    if (existsSync2(join4(dir, "package-info.json")))
+      return dir;
+    const parent = dirname4(dir);
+    if (parent === dir)
+      return dirname4(from);
+    dir = parent;
+  }
+}
+
+// src/server/mcp-server.ts
+var ANSWER_MS = 1e4;
+var root = packageRoot(dirname5(fileURLToPath(import.meta.url)));
+var bridge = createBridge(process.env["MAX_BRIDGE_INFO"] ?? join5(root, ".bridge.json"), ANSWER_MS);
+serveStdio(() => createServer(bridge));
