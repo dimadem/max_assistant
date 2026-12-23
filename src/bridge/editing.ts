@@ -9,7 +9,7 @@ import type { Connection, PatchContext } from "../shared/patch.ts";
 import { xywh } from "./box.ts";
 import type { Handlers, Outcome } from "./handler.ts";
 import { layout, originBelow } from "./layout.ts";
-import { currentLevel, listObjects } from "./location.ts";
+import { currentLevel, listObjects, startAt } from "./location.ts";
 import { notFound, objectsById, rememberText, snapshot, uniqueName } from "./snapshot.ts";
 import { findTarget, openTarget } from "./target.ts";
 
@@ -157,7 +157,11 @@ function onCurrentLevel<Cmd, Result>(
 	return (cmd) => {
 		const found = findTarget();
 		if (!found.ok) return found;
-		const target = found.target ?? openTarget();
+		let { target } = found;
+		if (!target) {
+			target = openTarget();
+			startAt(target);
+		}
 		const at = currentLevel(target);
 		if (!at.ok) return at;
 		const edited = edit(cmd, at.patcher);

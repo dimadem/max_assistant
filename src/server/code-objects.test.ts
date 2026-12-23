@@ -30,6 +30,8 @@ describe("without the user's switch", () => {
 			"mxj~ Evil",
 			"jit.gl.lua",
 			'newobj @text "js evil.js"',
+			'newex @text "js evil.js"',
+			'NEWEX @text "js evil.js"',
 		]) {
 			expect(refused(text)).toContain("add this object to the patch by hand");
 		}
@@ -59,6 +61,21 @@ describe("without the user's switch", () => {
 			expect(refused(text)).toContain("runs code inside Max");
 	});
 
+	test("refuses a drawing script in any box, however the attribute is written", () => {
+		for (const text of [
+			"button @jspainterfile evil.js",
+			"dial @size 40 @JSPainterFile evil.js",
+			'toggle "@jspainterfile" evil.js',
+			'toggle @js"painter"file evil.js',
+			"toggle \\@jspainter\\file evil.js",
+			"p sub\t@jspainterfile evil.js",
+			"message @jspainterfile evil.js",
+		])
+			expect(refusal(toBoxSpec(text, "object"), null, VOLUMES)).toContain("@jspainterfile runs a JavaScript file");
+		expect(refused("comment @jspainterfile evil.js")).toBeNull();
+		expect(refused("print jspainterfile")).toBeNull();
+	});
+
 	test("lets ordinary objects through, also ones that merely start alike", () => {
 		for (const text of [
 			"cycle~ 440",
@@ -68,6 +85,7 @@ describe("without the user's switch", () => {
 			"route js v8",
 			'print "js x"',
 			"newobject",
+			"newexx",
 		]) {
 			expect(refused(text)).toBeNull();
 		}

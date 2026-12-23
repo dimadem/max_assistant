@@ -29,8 +29,13 @@ const RUNS_CODE = new Set([
 	"mxj", // Execute Java in Max
 	"mxj~", // Java in MSP
 	"jit.gl.lua", // Script OpenGL and Jitter with Lua.
-	"newobj", // no object of its own: the box of any of these, given in its `@text`
+	// No objects of their own: the box of any of these, given in the `@text`
+	"newobj",
+	"newex",
 ]);
+
+/** Of any box: a JavaScript file that draws it. */
+const PAINTER = "@jspainterfile";
 
 /** An object the user may allow, and what its box may say. */
 interface ScriptObject {
@@ -52,18 +57,23 @@ const SCRIPT_OBJECTS: ScriptObject[] = [
 	{ name: "v8", extensions: [".js", ""], attributes: ["parameter_enable", "parameter_mappable"] },
 ];
 
-// The name of the code object a box asks for, `null` for any other box. Max takes quotes and backslashes out of a name:
-// "js" and \js are js. Whether a quote inside a word ends it is not known, so both readings count. The letter case is
-// folded as a precaution, "ſ" to s too: externals are files, and the default macOS file system ignores case.
+// How Max may read the text of a box: it takes quotes and backslashes out of a word, "js" and \js are js. Whether a quote
+// inside a word ends it is not known, so both readings count. The letter case is folded as a precaution, "ſ" to s too:
+// externals are files, and the default macOS file system ignores case.
+function readings(text: string): string[] {
+	const plain = text.replace(/\\/g, "").toUpperCase().toLowerCase();
+	return [plain.replace(/"/g, ""), plain.replace(/"/g, " ")];
+}
+
+// The name of the code object a box asks for, `null` for any other box.
 function codeObject({ box, text }: BoxSpec): string | null {
 	if (box !== "object") return null;
-	const plain = text.replace(/\\/g, "");
-	const names = [plain.replace(/"/g, ""), plain.replace(/"/g, " ")].map((reading) => {
-		const [name = ""] = reading.match(/[^\s,;]+/) ?? [];
-		return name.toUpperCase().toLowerCase();
-	});
+	const names = readings(text).map((reading) => /[^\s,;]+/.exec(reading)?.[0] ?? "");
 	return names.find((name) => RUNS_CODE.has(name)) ?? null;
 }
+
+const hasPainter = ({ box, text }: BoxSpec): boolean =>
+	box === "object" && readings(text).some((reading) => reading.includes(PAINTER));
 
 const scriptObject = (name: string | null): ScriptObject | null =>
 	SCRIPT_OBJECTS.find((object) => object.name === name) ?? null;
@@ -110,6 +120,8 @@ function fileRefusal({ name }: ScriptObject, file: string, patch: string): strin
 
 /** Why the model may not create this box, or `null` when it may. `files`: those of the patch it goes into, once the user allowed its scripts. */
 export function refusal(spec: BoxSpec, files: BridgeReply<"get_files"> | null, volumes: string): string | null {
+	if (hasPainter(spec))
+		return `${PAINTER} runs a JavaScript file inside Max, so the assistant does not create a box with it. Leave it out, or ask the user to set it by hand.`;
 	const name = codeObject(spec);
 	if (name === null) return null;
 	const script = scriptObject(name);

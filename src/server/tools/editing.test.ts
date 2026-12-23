@@ -16,17 +16,25 @@ describe("toBoxSpec", () => {
 		expect(toBoxSpec("two\nlines", "comment")).toEqual({ box: "comment", text: "two\nlines" });
 		expect(toBoxSpec("", "message")).toEqual({ box: "message", text: "" });
 	});
-	test("a 'message …' or 'comment …' prefix implies the kind of box", () => {
+	test("without a kind of box, the word message, msg or comment in front is one", () => {
 		expect(toBoxSpec("message 1 10, 0 500", null)).toEqual({ box: "message", text: "1 10, 0 500" });
+		expect(toBoxSpec("msg\nbang", null)).toEqual({ box: "message", text: "bang" });
+		expect(toBoxSpec("message", null)).toEqual({ box: "message", text: "" });
 		expect(toBoxSpec("comment volume", null)).toEqual({ box: "comment", text: "volume" });
 	});
-	test("a redundant prefix is dropped, another word is not", () => {
-		expect(toBoxSpec("message bang", "message")).toEqual({ box: "message", text: "bang" });
-		expect(toBoxSpec("message rate", "comment")).toEqual({ box: "comment", text: "message rate" });
+	test("not as a part of another word", () => {
+		for (const text of ["message.in 3", "msg-x", "comment~ 1", "messages 1"])
+			expect(toBoxSpec(text, null)).toEqual({ box: "object", text });
+	});
+	test("with a kind of box, the first word is a part of the text", () => {
+		for (const box of ["message", "comment", "object"] as const)
+			for (const text of ["message to osc", "msg bang", "comment on this"])
+				expect(toBoxSpec(text, box)).toEqual({ box, text });
 	});
 });
 
 describe("creationReport", () => {
+	const NOTHING = { objects: [], connections: [] };
 	const box = (id: string, text: string): Box => ({
 		id,
 		maxclass: "newobj",
@@ -73,18 +81,32 @@ describe("creationReport", () => {
 		},
 	};
 
-	test("lists refused boxes with the bridge's failures and hints the refused cord by its real id", () => {
-		const refused = [{ name: "code", error: "refused" }];
+	test("lists what was refused with the bridge's failures and hints the refused cord by its real id", () => {
+		const refused = {
+			objects: [{ name: "code", error: "refused" }],
+			connections: [{ from: "code", outlet: 0, to: "gain", inlet: 0, error: "refused" }],
+		};
 		expect(creationReport(result, refused, reference)).toEqual({
 			objects: result.objects,
 			connected: 1,
-			failed: { objects: [...refused, ...result.failed.objects], connections: result.failed.connections },
+			failed: {
+				objects: [...refused.objects, ...result.failed.objects],
+				connections: [...refused.connections, ...result.failed.connections],
+			},
 			ports: { outlets: { "cycle~": [outlet] }, inlets: {}, note: expect.any(String) },
 		});
 	});
 
+	test("no hints for a box that was not created, though its name is the id of another", () => {
+		const cord = { from: "osc_2", outlet: 0, to: "gain", inlet: 0, error: "source object not found: osc_2" };
+		const failed = { objects: [{ name: "osc_2", error: "not a Max object" }], connections: [cord] };
+		expect(creationReport({ ...result, objects: [], failed }, NOTHING, reference).ports).toBeNull();
+	});
+
 	test("nothing failed → empty lists, no hints", () => {
-		const clean = { ...result, failed: { objects: [], connections: [] } };
-		expect(creationReport(clean, [], reference)).toMatchObject({ failed: clean.failed, ports: null });
+		expect(creationReport({ ...result, failed: NOTHING }, NOTHING, reference)).toMatchObject({
+			failed: NOTHING,
+			ports: null,
+		});
 	});
 });

@@ -13,7 +13,7 @@ import type { Connection, PatchContext, PatchIdentity } from "./patch.ts";
  * Version of the bridge and of this contract. The bridge writes it to
  * .bridge.json; the server sends nothing to a bridge of another version.
  */
-export const BRIDGE_VERSION = 43;
+export const BRIDGE_VERSION = 44;
 
 /** What the bridge writes to .bridge.json. */
 export interface BridgeInfo {
@@ -31,7 +31,7 @@ export interface BoxSpec {
 
 /** A box to create. */
 interface NewBox extends BoxSpec {
-	/** What `connections` call it, and its id, with a number added when that is taken; `null`: named after the kind of box */
+	/** What `connections` call it. Its id is this with `_` for all but letters (a–z, A–Z), digits and `_`, and a number added when that is taken; `null`: named after the kind of box */
 	name: string | null;
 	/** `null`: placed by signal flow, below what is on the level */
 	x: number | null;
@@ -123,9 +123,15 @@ interface Snapshot {
 
 /**
  * Commands on a level — get_context, those that edit, open_ and close_subpatcher —
- * act on the one the caller saw. When that subpatcher is gone, or another patch
- * is the target now, one of them fails and does nothing; the level is then the
- * top of the target.
+ * act on the one the caller saw last: that of the last context it got, or the
+ * top of the patch it chose since, with select_patch or open_patch. When the
+ * target is another patch now, or that subpatcher is gone, one of them fails and
+ * does nothing; after that the level is the top of the target. Two exceptions:
+ * get_context, at the top level, goes along to the other patch and shows it; a
+ * caller that saw no patch yet is not refused.
+ *
+ * Without a target they fail and name the open patches. When there is none
+ * either, get_context says so in `note`, and an edit opens a new patch.
  */
 export interface BridgeCommands {
 	get_context: { params: Empty; result: { context: PatchContext; note: string | null } };

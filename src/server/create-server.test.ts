@@ -120,13 +120,15 @@ test("create_objects refuses only the code box and builds the rest", async () =>
 });
 
 test("create_objects with every box refused, or with nothing to do, never reaches Max", async () => {
+	const cord = { from: "osc", outlet: 0, to: "b", inlet: 0 };
 	const { isError, text } = await call("create_objects", {
 		objects: [{ text: "js evil.js" }, { name: "b", text: "mxj Evil" }],
+		connections: [cord],
 	});
 	expect(isError).toBe(true);
 	expect(JSON.parse(text)).toMatchObject({
-		error: "2 item(s) failed — see failed",
-		failed: { objects: [{ name: null }, { name: "b" }], connections: [] },
+		error: "3 item(s) failed — see failed",
+		failed: { objects: [{ name: null }, { name: "b" }], connections: [cord] },
 	});
 	expect(await call("create_objects", {})).toEqual({
 		isError: true,
@@ -175,6 +177,15 @@ test("get_patch_context names the patch and the level, and marks only the boxes 
 	expect(patch).toMatchObject({ patch: demoOnDisk, level: [] });
 	expect(patch.objects.map((o: object) => "subpatcher" in o)).toEqual([false, false, true]);
 	expect(patch.objects[2]).toMatchObject({ id: "voice", subpatcher: true });
+});
+
+test("get_object_connections says which level of which patch the object is on, or is not", async () => {
+	const place = { patch: demoOnDisk, level: [] };
+	const found = await call("get_object_connections", { id: "osc" });
+	expect(JSON.parse(found.text)).toEqual({ ...place, object: expect.any(Object), inputs: [], outputs: [] });
+	const { isError, text } = await call("get_object_connections", { id: "gone" });
+	expect(isError).toBe(true);
+	expect(JSON.parse(text)).toEqual({ ...place, error: 'Object "gone" not found. Ids: osc, out, voice' });
 });
 
 test("list_patches returns the open patches with their files and the target marked", async () => {

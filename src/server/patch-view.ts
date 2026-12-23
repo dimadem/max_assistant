@@ -88,7 +88,8 @@ export function describeContent(content: PatchContent, show: { rect: boolean }) 
 	};
 }
 
-const placeOf = ({ patch, level }: PatchContext) => ({ patch: patch && patchOnDisk(patch), level });
+/** Which patch, and which level of it. */
+export const placeOf = ({ patch, level }: PatchContext) => ({ patch: patch && patchOnDisk(patch), level });
 
 /** A level of the live patch: where it is, and what is there. */
 export const describePatch = (context: PatchContext) => ({

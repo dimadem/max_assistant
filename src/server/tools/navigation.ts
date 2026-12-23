@@ -49,7 +49,7 @@ export function registerNavigationTools(server: McpServer, bridge: Bridge): void
 		{
 			title: "Choose patch",
 			description:
-				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Either way you are at the top level of the patch afterwards. Edits never move to another patch by themselves: when the chosen one is closed, they are refused. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
+				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Either way you are at the top level of the patch afterwards. Edits never move to another patch unnoticed: when the chosen one is closed, they are refused; when the user went to another one while you follow the focus, the next edit is refused once. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
 			inputSchema: z.strictObject({ title: z.string().nullable().describe("Exact title from list_patches, or null") }),
 			annotations: WRITE,
 		},

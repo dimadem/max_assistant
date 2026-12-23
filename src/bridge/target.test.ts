@@ -19,6 +19,7 @@ const subpatcher = (name: string, x: number, ...boxes: FakeBox[]) =>
 	new FakeBox(`p ${name}`, x, new FakePatcher(name, "", boxes));
 const BUTTON = { box: "object", text: "button", name: null, x: 90, y: 0 } as const;
 const NOT_OPEN = "but it is not open";
+const MOVED = "The user went to another patch, and nothing was done";
 const GONE = "The subpatcher you were in is gone";
 
 let bridge: RunningBridge;
@@ -103,6 +104,7 @@ describe("the target", () => {
 		two.close();
 		expect(await refusedCreate()).toContain(NOT_OPEN);
 		visit(one);
+		expect(await refusedCreate()).toContain(MOVED);
 		await create();
 		expect([one.boxes.length, printed.lines]).toEqual([1, 14]);
 	});
@@ -129,6 +131,128 @@ describe("the target", () => {
 			boxes: [{ maxclass: "button" }],
 		});
 		expect(await titles()).toEqual(["assistant work"]);
+	});
+});
+
+describe("no patch was chosen, and some are open", () => {
+	beforeEach(() => {
+		const host = bridgeBox();
+		extras = new FakePatcher("Max Assistant Bridge", "HD:/bridge.maxpat", [host]);
+		startMax(extras, main, other);
+		bridge = startBridge(host, "standalone");
+	});
+
+	test("reading and editing name them and create nothing, until one is chosen", async () => {
+		const id = "osc";
+		const errors = [
+			await bridge.refused("get_context", {}),
+			await refusedCreate(),
+			await bridge.refused("delete_object", { id }),
+			await bridge.refused("open_subpatcher", { id }),
+		];
+		for (const error of errors) expect(error).toMatch(/Open patches: "main", "other"\. .*select_patch/);
+		expect(await titles()).toEqual(["main", "other"]);
+		expect([main.boxes.length, other.boxes.length]).toEqual([2, 1]);
+		await select("other");
+		expect((await create()).patch?.title).toBe("other");
+	});
+
+	test("nor when the last one closed and the focus is followed", async () => {
+		visit(main);
+		await context();
+		main.close();
+		await select(null);
+		expect(await refusedCreate()).toContain('Open patches: "other"');
+		visit(other);
+		expect(await refusedCreate()).toContain(MOVED);
+		expect((await create()).patch?.title).toBe("other");
+	});
+
+	test("when that was the only one, an edit opens a new one and is not refused", async () => {
+		visit(main);
+		await context();
+		main.close();
+		other.close();
+		await select(null);
+		expect((await create()).patch?.title).toBe("assistant work");
+	});
+});
+
+describe("the user goes to another patch while the focus is followed", () => {
+	const named = (varname: string, text: string) => Object.assign(box(text, 0), { varname });
+	const cord = { from: "mcp", outlet: 0, to: "out", inlet: 0 };
+	const counts = () => [main, other].map(({ boxes, cords }) => [boxes.length, cords.length]);
+	beforeEach(async () => {
+		await select(null);
+		for (const patch of [main, other]) {
+			const [osc, out] = [named("mcp", "cycle~"), named("out", "dac~")];
+			patch.fill([osc, out, Object.assign(subpatcher("sub", 60), { varname: "sub" })]);
+			patch.connect(osc, 0, out, 0);
+		}
+	});
+
+	test("every edit and open_subpatcher is refused once, does nothing and names both patches", async () => {
+		const commands = [
+			() => bridge.call("delete_object", { id: "mcp" }),
+			() => bridge.call("disconnect_objects", cord),
+			() => bridge.call("connect_objects", { ...cord, inlet: 1 }),
+			() => bridge.call("create_objects", { objects: [BUTTON], connections: [] }),
+			() => bridge.call("open_subpatcher", { id: "sub" }),
+		];
+		for (const command of commands) {
+			visit(main);
+			await context();
+			visit(other);
+			const reply = await command();
+			const error = reply.ok ? "" : reply.error;
+			expect(error).toContain(MOVED);
+			expect(error).toContain('you were in "main" (HD:/main.maxpat), edits go to "other" (HD:/other.maxpat)');
+		}
+		expect(counts()).toEqual([
+			[3, 1],
+			[3, 1],
+		]);
+		await bridge.run("delete_object", { id: "mcp" });
+		expect(counts()).toEqual([
+			[3, 1],
+			[2, 0],
+		]);
+	});
+
+	test("one who saw no patch yet is not refused", async () => {
+		const host = bridgeBox();
+		startMax(new FakePatcher("Max Assistant Bridge", "HD:/bridge.maxpat", [host]), main, other);
+		bridge = startBridge(host, "standalone");
+		visit(main);
+		visit(other);
+		await bridge.run("delete_object", { id: "mcp" });
+		expect(counts()[1]).toEqual([2, 0]);
+	});
+
+	test("reading at the top level shows the other patch, and edits go on there", async () => {
+		await context();
+		visit(other);
+		expect((await context()).patch?.title).toBe("other");
+		expect((await create()).patch?.title).toBe("other");
+	});
+
+	test("reading in a subpatcher is refused", async () => {
+		await bridge.run("open_subpatcher", { id: "sub" });
+		visit(other);
+		expect(await bridge.refused("get_context", {})).toContain(MOVED);
+		expect(await context()).toMatchObject({ patch: { title: "other" }, level: [] });
+	});
+
+	test("a patch the caller chose counts as seen, whatever it saw before", async () => {
+		await context();
+		await select("other");
+		expect((await create()).patch?.title).toBe("other");
+		visit(main);
+		await select(null);
+		expect((await create()).patch?.title).toBe("main");
+		await bridge.run("open_patch", { path: "HD:/new.maxpat" });
+		openWindow(new FakePatcher("new", "HD:/new.maxpat"), extras);
+		expect((await create()).patch?.title).toBe("new");
 	});
 });
 
@@ -221,6 +345,15 @@ describe("the level inside the target", () => {
 		expect((await context()).level).toEqual(["sub"]);
 	});
 
+	test("another subpatcher in its place is not taken for it", async () => {
+		main.fill([subpatcher("osc", 60)]);
+		await enter();
+		const filter = subpatcher("filter", 60);
+		main.fill([filter]);
+		expect(await refusedCreate()).toContain(GONE);
+		expect(filter.inside?.boxes).toEqual([]);
+	});
+
 	test("the box was deleted: another one in its place is not taken for it", async () => {
 		const [entered, twin] = [subpatcher("sub", 60), subpatcher("sub", 60)];
 		main.fill([entered, twin]);
@@ -232,7 +365,7 @@ describe("the level inside the target", () => {
 
 	test("read again with two boxes that fit: neither is taken", async () => {
 		await enter();
-		main.fill([subpatcher("one", 60), subpatcher("two", 60)]);
+		main.fill([subpatcher("sub", 60), subpatcher("sub", 60)]);
 		expect(await bridge.refused("get_context", {})).toContain(GONE);
 	});
 
@@ -242,8 +375,7 @@ describe("the level inside the target", () => {
 		other.fill([subpatcher("sub", 60)]); // where the one in main is
 		visit(other);
 		const error = await refusedCreate();
-		expect(error).toContain(GONE);
-		expect(error).toContain('the top level of "other"');
+		expect(error).toContain(MOVED);
 		const levels = [main, main.boxes[1]?.inside, other, other.boxes[0]?.inside];
 		expect(levels.map((level) => level?.boxes.length)).toEqual([2, 1, 1, 0]);
 		expect(await create()).toMatchObject({ patch: { title: "other" }, level: [] });

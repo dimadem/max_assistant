@@ -7,6 +7,7 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { BoxKind, BoxSpec, BridgeCommands, FailedObject } from "../../shared/bridge-contract.ts";
+import type { Connection } from "../../shared/patch.ts";
 import type { Bridge } from "../bridge-client.ts";
 import { refusals } from "../code-objects.ts";
 import { reference } from "../max-docs.ts";
@@ -17,22 +18,19 @@ import { DESTROY, fail, json, WRITE } from "./tool.ts";
 
 // ---------- box specs -------------------------------------------------------------
 
-// `box` may be given explicitly; with `null`, text starting with "message " /
-// "msg " / "comment " is that box type (a redundant prefix is dropped too).
+// With `box` given, the text is what goes into it. With `null`, the word message,
+// msg or comment in front, alone or before a space, says the kind of box and is
+// taken off: "message.in 3" is an object.
 
-const PREFIX = /^(message|msg|comment)\b\s*/;
-
-function kindOf(prefix: string): BoxKind {
-	return prefix === "comment" ? "comment" : "message";
-}
+const PREFIX = /^(message|msg|comment)(?:\s+|$)/;
 
 export function toBoxSpec(text: string, box: BoxKind | null): BoxSpec {
 	const content = text.trim();
-	const m = PREFIX.exec(content);
-	const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
+	const [prefix, word] = (box === null ? PREFIX.exec(content) : null) ?? [];
+	if (prefix) return { box: word === "comment" ? "comment" : "message", text: content.slice(prefix.length) };
+	const kind = box ?? "object";
 	// In the text of an object only plain spaces separate, for Max as for `refusal`: a NUL would end the name for Max alone.
-	if (kind === "object") return { box: kind, text: content.replace(/[\s\p{Cc}]/gu, " ").trim() };
-	return { box: kind, text: m?.[1] && kindOf(m[1]) === kind ? content.slice(m[0].length) : content };
+	return { box: kind, text: kind === "object" ? content.replace(/[\s\p{Cc}]/gu, " ").trim() : content };
 }
 
 // ---------- answers ---------------------------------------------------------------
@@ -47,30 +45,40 @@ async function change<K extends "disconnect_objects" | "delete_object">(
 	return reply.ok ? json(describeEdit(reply.context)) : fail(reply.error, null);
 }
 
-// What create_objects built, everything that failed (including boxes refused
-// before they reached Max), and port hints for the refused patchcords.
-interface CreationReport extends Omit<BridgeCommands["create_objects"]["result"], "context"> {
+type Created = BridgeCommands["create_objects"]["result"];
+type Failed = Created["failed"];
+
+// The end of a cord that names a box which was not created; `null`: neither does. A box of the level may have that name as its id: the cord is not meant for it.
+const missingEnd = ({ from, to }: Connection, missing: FailedObject[]): string | null =>
+	[from, to].find((end) => missing.some(({ name }) => name === end)) ?? null;
+
+// What create_objects built, everything that failed (including what was refused
+// before it reached Max), and port hints for the refused patchcords.
+interface CreationReport extends Omit<Created, "context"> {
 	ports: PortHints | null;
 }
 
 export function creationReport(
-	{ context, ...result }: BridgeCommands["create_objects"]["result"],
-	refused: FailedObject[],
+	{ context, ...result }: Created,
+	refused: Failed,
 	reference: (name: string) => RefSummary | null,
 ): CreationReport {
+	const objects = [...refused.objects, ...result.failed.objects];
 	// Failed cords name their ends as the command did: a local name or an existing id.
 	const created = new Map(result.objects.map((o) => [o.name, o.id]));
 	const idOf = (ref: string) => created.get(ref) ?? ref;
-	const cords = result.failed.connections.map((c) => ({ ...c, from: idOf(c.from), to: idOf(c.to) }));
+	const cords = result.failed.connections
+		.filter((c) => missingEnd(c, objects) === null)
+		.map((c) => ({ ...c, from: idOf(c.from), to: idOf(c.to) }));
 	return {
 		objects: result.objects,
 		connected: result.connected,
-		failed: { objects: [...refused, ...result.failed.objects], connections: result.failed.connections },
+		failed: { objects, connections: [...refused.connections, ...result.failed.connections] },
 		ports: portHints(cords, context, reference),
 	};
 }
 
-const someFailed = (failed: CreationReport["failed"], data: Record<string, unknown>): CallToolResult =>
+const someFailed = (failed: Failed, data: Record<string, unknown>): CallToolResult =>
 	fail(`${failed.objects.length + failed.connections.length} item(s) failed — see failed`, { ...data, failed });
 
 // ---------- tools -----------------------------------------------------------------
@@ -93,7 +101,7 @@ export function registerEditingTools(server: McpServer, bridge: Bridge): void {
 		{
 			title: "Create boxes",
 			description:
-				"Create boxes and patchcords in ONE call. A box is called by its `name` in `connections`, and that becomes its id (with a number added when it is taken: the ids are in the answer); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects. The answer names the `patch` and the `level` in it that it all went to. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
+				"Create boxes and patchcords in ONE call. `connections` call a box by its `name` here, or by its id when it exists already. The id of a new box is its name with `_` in place of everything but letters (a–z, A–Z), digits and `_`, and with a number added when that is taken: take the ids from the answer. Omit x/y for auto-layout by signal flow below existing objects. The answer names the `patch` and the `level` in it that it all went to. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
 			inputSchema: z.strictObject({
 				objects: z
 					.array(
@@ -121,11 +129,19 @@ export function registerEditingTools(server: McpServer, bridge: Bridge): void {
 			}));
 			const errors = await refusals(bridge, boxes);
 			const checked = boxes.map((box, i) => ({ box, error: errors[i] ?? null }));
-			const refused = checked.flatMap(({ box, error }) => (error === null ? [] : [{ name: box.name, error }]));
+			const missing = checked.flatMap(({ box, error }) => (error === null ? [] : [{ name: box.name, error }]));
 			const allowed = checked.flatMap(({ box, error }) => (error === null ? [box] : []));
+			const ends = connections.map((cord) => ({ cord, end: missingEnd(cord, missing) }));
+			const refused = {
+				objects: missing,
+				connections: ends.flatMap(({ cord, end }) =>
+					end === null ? [] : [{ ...cord, error: `the box "${end}" was refused: see failed.objects` }],
+				),
+			};
+			const cords = ends.flatMap(({ cord, end }) => (end === null ? [cord] : []));
 			// The bridge would open a patch for nothing.
-			if (allowed.length + connections.length === 0) return someFailed({ objects: refused, connections: [] }, {});
-			const reply = await bridge.call("create_objects", { objects: allowed, connections });
+			if (allowed.length + cords.length === 0) return someFailed(refused, {});
+			const reply = await bridge.call("create_objects", { objects: allowed, connections: cords });
 			if (!reply.ok) return fail(reply.error, null);
 			const { ports, failed, ...built } = creationReport(reply, refused, reference);
 			const body = { ...built, ...(ports ? { ports } : null), ...describeEdit(reply.context) };

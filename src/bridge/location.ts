@@ -1,13 +1,14 @@
 /**
- * Location inside the target. Commands act on one level of the target patch:
- * the patch itself, or the subpatcher `location` leads to. It never changes
- * unasked: when the subpatcher is gone, one command fails and says so.
+ * Where the caller is: the patch it saw last, and the level in it, the patch
+ * itself or the subpatcher `location` leads to. It never changes unasked: when
+ * the user went to another patch, or the subpatcher is gone, one command fails
+ * and says so.
  */
 
 import { type BoxRecord, fits } from "./box.ts";
 import type { Outcome } from "./handler.ts";
 import { hostBox } from "./host.ts";
-import { isSame, type Patch } from "./open-patch.ts";
+import { type Chosen, isSame, label, type Patch } from "./open-patch.ts";
 
 /** A subpatcher box that was entered, as last seen. */
 interface Step {
@@ -15,8 +16,6 @@ interface Step {
 	/** The boxes of the level it is on */
 	among: Set<Maxobj>;
 	record: BoxRecord;
-	/** Of its patcher */
-	name: string;
 }
 
 /** The level a command acts on. */
@@ -27,8 +26,8 @@ export interface CurrentLevel {
 	level: string[];
 }
 
-let location: Step[] = []; // outermost first
-let located: Patch | null = null; // the patch `location` belongs to
+let seen: Chosen | null = null; // the patch the caller saw or chose last; `null`: none yet
+let location: Step[] = []; // from its top level down, outermost first
 
 /** The boxes of one level, without the one that hosts the bridge. */
 export function listObjects(patcher: Patcher): Maxobj[] {
@@ -54,13 +53,24 @@ export function isSubpatcher(obj: Maxobj): boolean {
 	return subpatcherOf(obj) !== null;
 }
 
-export function toTopLevel(): void {
+/** The caller chose this patch and starts at its top level; `null`: the one the user goes to next, which it has not seen. */
+export function startAt(patch: Chosen | null): void {
+	seen = patch ?? seen;
 	location = [];
 }
 
-function stepInto(box: Maxobj, among: Maxobj[], name: string): Step {
+/** A caller at the top level goes along to the target, for a command that shows it; one in a subpatcher does not. */
+export function goAlong(target: Patch): void {
+	if (location.length === 0) seen = target;
+}
+
+function recordOf(box: Maxobj): BoxRecord {
 	const { varname, maxclass, rect } = box;
-	return { box, among: new Set(among), record: { varname, maxclass, rect }, name };
+	return { varname, maxclass, rect, inside: subpatcherOf(box)?.name ?? "" };
+}
+
+function stepInto(box: Maxobj, among: Maxobj[]): Step {
+	return { box, among: new Set(among), record: recordOf(box) };
 }
 
 // The box of a step among those of its level now. When none of the boxes it was
@@ -69,7 +79,7 @@ function stepInto(box: Maxobj, among: Maxobj[], name: string): Step {
 function findStep(step: Step, boxes: Maxobj[]): Maxobj | null {
 	if (boxes.includes(step.box)) return step.box;
 	if (boxes.some((box) => step.among.has(box))) return null;
-	const [found, ...others] = boxes.filter((box) => fits(box, step.record));
+	const [found, ...others] = boxes.filter((box) => fits(recordOf(box), step.record));
 	return found && others.length === 0 ? found : null;
 }
 
@@ -81,29 +91,30 @@ function follow(target: Patcher): Patcher | null {
 		const box = findStep(step, boxes);
 		const inside = box && subpatcherOf(box);
 		if (!inside) return null;
-		steps.push(stepInto(box, boxes, inside.name));
+		steps.push(stepInto(box, boxes));
 		patcher = inside;
 	}
 	location = steps;
 	return patcher;
 }
 
-/** The level to act on: the one the caller saw, or the failure to answer with when it is gone. After that the location is the top level. */
+/** The level to act on: the one the caller saw, or the failure to answer with when it is gone. After that the caller is at the top level of the target. */
 export function currentLevel(target: Patch): Outcome<CurrentLevel> {
-	const elsewhere = location.length > 0 && located !== null && !isSame(located, target);
-	located = target;
-	const patcher = elsewhere ? null : follow(target.p);
-	if (patcher) return { ok: true, patcher, patch: target, level: location.map(({ name }) => name) };
-	toTopLevel();
-	return {
-		ok: false,
-		error: `The subpatcher you were in is gone (deleted, not in the file Max read again, or another patch is the target now), and nothing was done. You are at the top level of "${target.title}" now: read the patch again.`,
-	};
+	const last = seen;
+	seen = target;
+	const moved = last !== null && !isSame(last, target);
+	const patcher = moved ? null : follow(target.p);
+	if (patcher) return { ok: true, patcher, patch: target, level: location.map(({ record }) => record.inside) };
+	location = [];
+	const why = moved
+		? `The user went to another patch, and nothing was done: you were in ${label(last)}, edits go to ${label(target)} now, at its top level. Read that patch before you edit it, or choose the other one with select_patch.`
+		: `The subpatcher you were in is gone (deleted, or not in the file Max read again), and nothing was done. You are at the top level of ${label(target)} now: read the patch again.`;
+	return { ok: false, error: why };
 }
 
 /** One level down, into a subpatcher box of the current level. */
 export function enter(box: Maxobj, { patcher }: CurrentLevel): void {
-	location.push(stepInto(box, listObjects(patcher), ""));
+	location.push(stepInto(box, listObjects(patcher)));
 }
 
 /** One level up; false at the top level. */

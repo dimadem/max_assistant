@@ -14,12 +14,18 @@ export interface BoxRecord {
 	varname: string;
 	maxclass: string;
 	rect: Edges;
+	/** Name of the subpatcher in it, "osc" for [p osc]; "" for any other box */
+	inside: string;
 }
 
-/** Whether `box` may be the one of the record: the one of that name, or without a name, one of the same class in the same place. */
+/** Whether `box` may be the one of the record: the one of that name, or without a name, one of the same class in the same place, with a subpatcher of the same name. */
 export function fits(box: BoxRecord, record: BoxRecord): boolean {
 	if (record.varname) return box.varname === record.varname;
-	return box.maxclass === record.maxclass && box.rect.every((edge, i) => edge === record.rect[i]);
+	return (
+		box.maxclass === record.maxclass &&
+		box.inside === record.inside &&
+		box.rect.every((edge, i) => edge === record.rect[i])
+	);
 }
 
 /** Maxobj.rect → [x, y, width, height], like .maxpat's patching_rect. */

@@ -142,7 +142,7 @@ src/                    by where the code runs
     open-patch.ts       reading a patch, when two are the same (===), whether one is still open
     shared.ts           the Global all bridges share: data, no patcher and no box
     target.ts           the patch to edit: focus tracking, lock, the patch the bridge opens, closing
-    location.ts         the level inside the target (subpatchers)
+    location.ts         where the agent is: the patch it saw last, the level in it (subpatchers)
     ids.ts              stable `obj-<n>` ids
     box.ts              what a box looked like, to find it in a file read again; its rectangle
     snapshot.ts         live patch → PatchContext, id → object
@@ -228,7 +228,7 @@ have to name the same version. The server tells its clients that of
 own, but when it has changed since the last release tag, the version of the package
 has to be raised too: Claude Code updates a plugin only when its version changes, and
 the two halves would not match. `check:node` and the packing of both archives fail
-otherwise.
+otherwise. Push both only with the tag of the release, see [below](#ci-and-releases).
 
 ### CI and releases
 
@@ -242,6 +242,12 @@ a tag `v<version>`. `.github/workflows/release.yml` runs CI, then makes a GitHub
 Release with the `.zip` and the `.mcpb`. A tag that does not name the version of
 `package-info.json` is refused.
 
+Push the commit that raises `BRIDGE_VERSION` and the version of the package together
+with its tag (`git push origin main v<version>`), not before: the plugin installed from
+GitHub is what `main` has, the bridge of most users is that of the last archive. Pushed
+alone, the new version gives them a server that refuses the newest bridge there is to
+download.
+
 The archives take `README.md` along, but not this file: links from there to here
 have to be absolute.
 
@@ -249,7 +255,7 @@ have to be absolute.
 
 - `bun run build:bridge` rewrites `javascript/max_assistant.bridge.js`, and **`[v8]`
   reloads it at once** (`autowatch = 1`). The reloaded script has forgotten the
-  target, the location, the ids and the console log, and follows no patch until a
+  target, what the agent saw last, the ids and the console log, and refuses edits until a
   patcher window of Max has been in front or a patch was chosen. It starts a new HTTP
   server and writes `.bridge.json` again; the token stays the same. After a change of
   `BRIDGE_VERSION` the running MCP servers refuse to talk to it until they are
@@ -291,7 +297,7 @@ have to be absolute.
 | Tool | Hints | Purpose |
 | ---- | ----- | ------- |
 | `get_patch_context` | read-only | live patch: `patch {title, path}`, `level` (subpatchers entered), `objects` (id, maxclass, text, rect [x,y,w,h], `subpatcher: true` for a `[p name]` box, `selected: true`), `selection` (ids), `connections {from, outlet, to, inlet}` by id, `warnings` |
-| `get_object_connections(id)` | read-only | one object, with its `inputs` and `outputs` |
+| `get_object_connections(id)` | read-only | one object, with its `inputs` and `outputs`, and the `patch` and `level` it is on |
 | `get_console(after?, errors_only?, limit?)` | read-only | the last `limit` (50) Max console lines `{seq, kind: error \| message, source, text}`, `skipped` (how many older ones were left out) and `next`, the cursor to pass as `after` |
 | `measure_audio(seconds?)` | read-only | meter channels 1 and 2 of the audio output for `seconds` (0.2–5, default 1): `dsp`, `seconds`, per channel `{channel, peak, rms, peak_dbfs, rms_dbfs}`, `findings` (audio off, silent, clipping, one channel silent) |
 | `set_audio(on)` | write | turn Max's audio on or off; answers `dsp`, the state read back |
@@ -329,8 +335,12 @@ protocol's "resource not found" error.
 - **Boxes as typed.** Max itself reads the text of an object, so `scale 0 127 0. 1.`,
   quotes and attributes mean what they mean when a user types them. The content of a
   message or a comment stays as it was written, commas, `;` and `$1` included. Only one
-  that starts with `@` goes in as atoms, where `1.` becomes `1`.
-- **Items that fail do not stop the rest** of a `create_objects`: they are in `failed`.
+  that starts with `@` goes in as atoms, where `1.` becomes `1`. Without `box`, the word
+  `message`, `msg` or `comment` in front, alone or before a space, says the kind of box
+  and is left out; with `box`, the whole text is the content.
+- **Items that fail do not stop the rest** of a `create_objects`: they are in `failed`. A
+  patchcord that names a box which was not created fails too, also when a box of the
+  level has that name as its id.
 - **Layout.** A box without `x` / `y` goes below what is on the level: a row per step of
   the signal flow, left to right within a row.
 - **Ids** are the `varname`, or `obj-<n>` for a box without one. A new box gets a varname:
@@ -466,7 +476,8 @@ patch, as in the Extras patcher: the most recently focused *other* patcher windo
 patch that hosts a bridge is never a target: every bridge registers its host with the
 others.
 
-- When no patch was chosen or focused yet, the first edit opens a new "assistant work"
+- When no patch was chosen or focused yet, commands that need one are refused and name
+  the open patches. Only when there is none, the first edit opens a new "assistant work"
   patcher; its window is shown without bringing Max to the front.
 - `select_patch` locks the target, so focusing other windows doesn't change it; `null`
   follows focus again. `open_patch` opens a file and locks the target to it; it is also
@@ -475,6 +486,13 @@ others.
   command that needs it is refused and names it; when its file is open again, work goes
   on. Only the user, by going to another window while nothing is locked, or the agent,
   with `select_patch` or `open_patch`, changes it.
+- **An edit does not follow the user to another patch unnoticed.** The ids the agent knows
+  may be there too, as the bridge gives the same names in every patch. So it remembers
+  which patch the agent saw last: that of the last snapshot, or the one it chose since.
+  When the target is another one, the next edit, `open_subpatcher` or `close_subpatcher`
+  does nothing and fails with the names of both; the one after it goes through. At the top
+  level `get_patch_context` does not fail: it shows the new patch, which the agent has seen
+  from then on. An agent that has seen no patch yet is not refused.
 - With Max in front the bridge sees all windows. In the background it starts from its own
   window and from every patch it knew before that is still open, and walks to the back. A
   patch opened in the background is missing, until the user clicks Max, only when its
@@ -494,7 +512,9 @@ edit, says where that is: `patch`, and `level`, the subpatcher names from the to
 one instance would silently differ from the file. The location starts at the top level
 again when another patch is chosen. When the subpatcher is deleted, or is not in the file
 Max read again, or the target changes while the agent is inside, the next command that
-reads or edits the level fails once instead of landing on the wrong one.
+reads or edits the level fails once instead of landing on the wrong one. In a file read
+again the subpatcher is known by the `varname` of its box, or without one by its place
+and its name.
 
 ## What Max does
 
@@ -553,7 +573,9 @@ The model acts on text it did not write (a patch, the console, a guide page), so
 server refuses to create object boxes that run arbitrary code inside Max
 (`src/server/code-objects.ts`): `js`, `jsui`, `v8`, `v8ui`, `v8.codebox`, `jstrigger`
 (JavaScript), `node.script`, `node.codebox` (a Node.js process), `mxj`, `mxj~` (Java),
-`jit.gl.lua` (Lua), and `newobj`, whose `@text` can name any of these. `create_objects`
+`jit.gl.lua` (Lua), and `newobj` and `newex`, whose `@text` can name any of these: in Max
+9.2.2 `newex @text "js x.js"` makes a js box and runs the file. Any other object is refused
+with the attribute `@jspainterfile`, a JavaScript file that draws the box. `create_objects`
 fails that box only. The error asks the user to add the object by hand.
 
 **With `MAX_ALLOW_SCRIPTS`** (`1` or `true` in the environment of the server; where to set
@@ -583,11 +605,13 @@ either:
   beside the patch and in the project.
 - **Changes after the check**: of the file, and of the `.maxproj`, which draws the bounds
   and which the agent can write too.
-- **The patch.** When the user goes to another patch between the check and the creation, the
-  box lands there. A locked target (`select_patch`) prevents it.
+- **The patch.** The script is checked against the project of the patch the user is in at
+  that moment. When the user goes to another one before the box is created, the creation is
+  refused only if the agent has seen a patch before. A locked target (`select_patch`)
+  prevents it.
 
-Without the switch it is a check on the class name of a new box, nothing more. Not covered
-in either case:
+Without the switch it is a check on the class name of a new box and on one attribute,
+nothing more. Not covered in either case:
 
 - **Messages.** The model can write any text into a message box (also `; max …` messages to
   Max itself). It is sent only when the box is triggered — by a click, or by an object

@@ -1,7 +1,8 @@
 /**
  * The patch the bridge edits. Embedded: the patch it sits in. Standalone: the
  * one locked with select_patch or open_patch, else the patcher window the user
- * focused last; a new one is opened when there is neither and an edit needs it.
+ * focused last. When there is neither, one of the open patches has to be
+ * chosen; only when none is open, an edit opens a new one.
  *
  * The target never changes by itself. When the patch that was chosen is
  * closed, commands that need a target are refused, and go on when its file is
@@ -13,12 +14,7 @@ import type { OpenPatch } from "../shared/bridge-contract.ts";
 import type { PatchIdentity } from "../shared/patch.ts";
 import type { Outcome } from "./handler.ts";
 import { isHost, isStandalone, ownTop, registerHost, topLevel } from "./host.ts";
-import { identityOf, isOpen, type Patch, read } from "./open-patch.ts";
-
-/** A patch that edits go to; `p` is `null` while it is not open. */
-interface Chosen extends PatchIdentity {
-	p: Patcher | null;
-}
+import { type Chosen, identityOf, isOpen, label, type Patch, read } from "./open-patch.ts";
 
 let locked: Chosen | null = null; // wins over focus
 let focused: Chosen | null = null; // where the user was last, or the patch the bridge opened itself
@@ -28,12 +24,18 @@ const opening = new Set<string>(); // files Max was asked to open and has not sh
 const NO_TARGET =
 	"No patch is chosen: click its window in Max, choose an open one with select_patch, or open a file with open_patch.";
 
-function notOpen({ title, path }: PatchIdentity): string {
+function noneChosen(open: Patch[]): string {
+	const titles = open.map(({ title }) => `"${title}"`).join(", ");
+	return `No patch is chosen, and nothing was done. Open patches: ${titles}. Choose one with select_patch, or ask the user to click its window in Max.`;
+}
+
+function notOpen(patch: PatchIdentity): string {
+	const { path } = patch;
 	const why =
 		path !== null && opening.has(path)
 			? "Max was asked to open it, and most likely shows its window when the user is back at Max: ask the user to go there, do not repeat open_patch"
 			: "it was closed, or Max could not open it. Open it with open_patch";
-	return `Edits go to the patch "${title}" (${path ?? "never saved"}), but it is not open: ${why}. No other patch is used instead: choose one with select_patch, or follow the window the user goes to, select_patch with null.`;
+	return `Edits go to the patch ${label(patch)}, but it is not open: ${why}. No other patch is used instead: choose one with select_patch, or follow the window the user goes to, select_patch with null.`;
 }
 
 // A closed patch is not asked again (isOpen).
@@ -115,18 +117,22 @@ export function lock(patch: Patch | null): void {
  * Lock the target to a file that Max is to open. Whether to ask Max for it: not
  * when it was asked and has not shown the window yet, or there would be two.
  */
-export function lockTo(path: string): boolean {
-	locked = { p: null, title: (path.split("/").pop() ?? path).replace(/\.maxpat$/, ""), path };
+export function lockTo(file: PatchIdentity & { path: string }): boolean {
+	const { path } = file;
+	locked = { ...file, p: null };
 	const asked = opening.has(path);
 	opening.add(path);
 	return !asked;
 }
 
-/** The target as it is: `null` when the bridge is standalone and no patch was ever chosen; an error when the chosen one is not open. */
+/** The target as it is: `null` when no patch is open and none was chosen; an error when the chosen one is not open, or when none was chosen of those that are. */
 export function findTarget(): Outcome<{ target: Patch | null }> {
 	if (!isStandalone()) return { ok: true, target: read(ownTop()) };
 	const chosen = locked ?? focused;
-	if (!chosen) return { ok: true, target: null };
+	if (!chosen) {
+		const open = openPatches();
+		return open.length ? { ok: false, error: noneChosen(open) } : { ok: true, target: null };
+	}
 	const target = current(chosen);
 	return target ? { ok: true, target } : { ok: false, error: notOpen(chosen) };
 }

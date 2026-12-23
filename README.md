@@ -137,13 +137,16 @@ the Max bridge is not running, or has no Max tools at all, see
 
 ### Which patch gets edited
 
-- The patch window you clicked last. When there was none yet, the first edit opens
-  a new patch, "assistant work".
+- The patch window you clicked last. When there was none yet, the agent has to
+  choose one of the open patches; when none is open, its first edit opens a new
+  one, "assistant work".
+- When you go to another patch while the agent works, its next edit is refused once,
+  and it is told which patch you left and which you went to.
 - To work elsewhere in Max meanwhile, name a patch or a `.maxpat` file to the
   agent: it locks its edits to that one, until you name another or ask it to
   follow your focus again.
-- Edits never move to another patch by themselves. When the chosen patch is
-  closed, they are refused until it is open again or another one is chosen.
+- When the chosen patch is closed, edits are refused until it is open again or
+  another one is chosen.
 - "These objects" are the ones you have selected.
 - The agent can go into a `[p name]`. An abstraction or a bpatcher is a file of its
   own and is edited as one.

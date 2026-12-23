@@ -6,7 +6,7 @@
 import type { PatchContext } from "../shared/patch.ts";
 import type { Handlers, Outcome } from "./handler.ts";
 import { isStandalone } from "./host.ts";
-import { currentLevel, enter, isSubpatcher, leave, toTopLevel } from "./location.ts";
+import { currentLevel, enter, goAlong, isSubpatcher, leave, startAt } from "./location.ts";
 import type { Patch } from "./open-patch.ts";
 import { notFound, objectsById, snapshot } from "./snapshot.ts";
 import { findTarget, listPatches, lock, needTarget, openPatches } from "./target.ts";
@@ -21,8 +21,9 @@ export const navigationCommands: Handlers<
 		const found = findTarget();
 		if (!found.ok) return found;
 		if (!found.target) return { ok: true, context: NO_PATCH, note: NO_PATCH_NOTE };
-		const seen = show(found.target);
-		return seen.ok ? { ...seen, note: null } : seen;
+		goAlong(found.target);
+		const shown = show(found.target);
+		return shown.ok ? { ...shown, note: null } : shown;
 	},
 
 	list_patches() {
@@ -47,7 +48,8 @@ export const navigationCommands: Handlers<
 			}
 			lock(chosen);
 		}
-		toTopLevel(); // a chosen patch starts at its top level
+		const found = findTarget();
+		startAt(found.ok ? found.target : null);
 		return { ok: true, patches: listPatches() };
 	},
 

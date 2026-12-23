@@ -17,6 +17,11 @@ export interface Patch extends PatchIdentity {
 	p: Patcher;
 }
 
+/** A patch that was chosen; `p` is `null` while it is not open. */
+export interface Chosen extends PatchIdentity {
+	p: Patcher | null;
+}
+
 function cleanTitle(title: string): string {
 	return title.replace(/\s*\((unlocked|presentation|locked)\)\s*$/i, "");
 }
@@ -30,12 +35,17 @@ export function identityOf({ title, path }: PatchIdentity): PatchIdentity {
 	return { title, path };
 }
 
+/** The patch in the text of an error. */
+export function label({ title, path }: PatchIdentity): string {
+	return `"${title}" (${path ?? "never saved"})`;
+}
+
 /** Whether the patch is still there. Asking a closed one prints 14 lines of errors in the Max console, each time: ask once, then forget it. */
 export function isOpen(p: Patcher): boolean {
 	return typeof p.filepath === "string";
 }
 
-/** The same patch, also when it was closed and opened again in between: then its file says so. */
-export function isSame(a: Patch, b: Patch): boolean {
-	return a.p === b.p || (a.path !== null && a.path === b.path);
+/** Whether the open patch is the chosen one, also when that was closed and opened again in between: then its file says so. */
+export function isSame(chosen: Chosen, open: Patch): boolean {
+	return chosen.p === open.p || (chosen.path !== null && chosen.path === open.path);
 }

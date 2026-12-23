@@ -17,7 +17,7 @@ import type { ScriptBox } from "../shared/bridge-contract.ts";
 import { contentsOf, NODE } from "./contents.ts";
 import type { Handlers } from "./handler.ts";
 import { isStandalone } from "./host.ts";
-import { listObjects, toTopLevel } from "./location.ts";
+import { listObjects, startAt } from "./location.ts";
 import { identityOf } from "./open-patch.ts";
 import { closeTarget, lockTo, needTarget } from "./target.ts";
 
@@ -62,7 +62,9 @@ export const fileCommands: Handlers<"get_files" | "open_patch" | "save_patch" | 
 				ok: false,
 				error: "The bridge lives in the patch it edits: it can't work on another one. Open it in Max by hand.",
 			};
-		const asked = lockTo(cmd.path);
+		const file = { p: null, title: nameOf(cmd.path).replace(/\.maxpat$/, ""), path: cmd.path };
+		const asked = lockTo(file);
+		startAt(file);
 		// Max files the patch under this name (for `closefile`, not used here): a new one each time.
 		if (asked) messnamed("max", "openfile", `max_assistant_${Date.now()}`, cmd.path);
 		return { ok: true, asked };
@@ -102,7 +104,7 @@ export const fileCommands: Handlers<"get_files" | "open_patch" | "save_patch" | 
 				ok: false,
 				error: `Max has unsaved changes that closing would lose: ${modified.join(", ")} (paths: get_project_files, \`unsaved: true\`). They may be edits, or only Max's mark on a patcher whose node.script or v8 file changed on disk: Max does not tell which. Ask the user. save_patch saves the patch itself; a file inside it the user saves in Max.`,
 			};
-		toTopLevel();
+		startAt(found.target);
 		closeTarget(found.target); // nothing may read the patch after this
 		return { ok: true, patch: { title, path } };
 	},
