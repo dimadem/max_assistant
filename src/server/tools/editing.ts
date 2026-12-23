@@ -22,6 +22,8 @@ import { BRIDGE_INFO, callBridge } from "../bridge-client.ts";
 import { reference } from "../max-docs.ts";
 import type { Port, RefSummary } from "../object-index.ts";
 import { warningsOf } from "../patch-view.ts";
+import { VOLUMES } from "../project-files.ts";
+import { SCRIPTS_ALLOWED, scriptObject, scriptRefusal } from "../project-scripts.ts";
 import { DESTROY, fail, json, WRITE } from "./tool.ts";
 
 // ---------- box specs -------------------------------------------------------------
@@ -38,9 +40,9 @@ const PREFIX = /^(message|msg|comment)\b\s*/;
 
 export function toAtoms(text: string, splitPunctuation: boolean): Atom[] {
 	const spaced = splitPunctuation ? text.replace(/([,;])/g, " $1 ") : text;
+	// Control characters separate too: a NUL would end the name of an object for Max, not for `refusal`.
 	return spaced
-		.trim()
-		.split(/\s+/)
+		.split(/[\s\p{Cc}]+/u)
 		.filter(Boolean)
 		.map((t) => (NUMBER.test(t) ? Number(t) : t));
 }
@@ -63,6 +65,8 @@ export function toBoxSpec(text: string, box: BoxKind | null): BoxSpec {
 // What the model may not put into the user's patch: objects that run
 // arbitrary code inside Max. The model acts on text it did not write (a patch,
 // a console line, a web page), so such an object has to be added by the user.
+// The user may allow node.script and v8 with the scripts of the project
+// (project-scripts.ts).
 
 // Each entry with the digest of its reference page (Max 9.2, C74/docs/refpages
 // and C74/packages/Node for Max/docs/refpages).
@@ -80,14 +84,36 @@ const RUNS_CODE = new Set([
 	"jit.gl.lua", // Script OpenGL and Jitter with Lua.
 ]);
 
-/** Why the model may not create this box, or `null` when it may. */
+// The object a box asks for, "" for a message or a comment. Lower-cased as a precaution: externals are files, and the
+// default macOS file system ignores case. Without what Max may read in its own way: "js" or js, may be js to it.
+function objectName(spec: BoxSpec): string {
+	const name = spec.box === "object" ? String(spec.atoms[0] ?? "") : "";
+	return name.replace(/["\\]|[,;].*/g, "").toLowerCase();
+}
+
+/** Why the model may not create this box, or `null` when it may: without the user's switch, or for an object it does not cover. */
 export function refusal(spec: BoxSpec): string | null {
-	if (spec.box !== "object") return null;
-	// Lower-cased as a precaution: externals are files, and the default macOS file system ignores case.
-	const name = String(spec.atoms[0] ?? "").toLowerCase();
-	return RUNS_CODE.has(name)
-		? `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.`
-		: null;
+	const name = objectName(spec);
+	if (!RUNS_CODE.has(name)) return null;
+	const refused = `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.`;
+	return scriptObject(name)
+		? `${refused} Or the user can allow scripts of the patch's project: MAX_ALLOW_SCRIPTS=1 in the environment of this MCP server.`
+		: refused;
+}
+
+/** The same for several boxes, with the user's switch. The bridge is asked for the files of the patch only when a box depends on them. */
+export async function refusals(
+	infoPath: string,
+	specs: BoxSpec[],
+	scriptsAllowed: boolean,
+): Promise<(string | null)[]> {
+	const allowedObject = (spec: BoxSpec) => (scriptsAllowed ? scriptObject(objectName(spec)) : null);
+	const files = specs.some(allowedObject) ? await callBridge(infoPath, "get_files", {}) : null;
+	return specs.map((spec) => {
+		const object = allowedObject(spec);
+		if (object === null || files === null) return refusal(spec);
+		return files.ok ? scriptRefusal(object, spec, files, VOLUMES) : files.error;
+	});
 }
 
 // ---------- layout ----------------------------------------------------------------
@@ -292,12 +318,16 @@ export function registerEditingTools(server: McpServer): void {
 			annotations: WRITE,
 		},
 		async ({ objects, connections }) => {
-			const boxes = objects.map((o) => {
-				const box = { name: o.name, x: o.x ?? null, y: o.y ?? null, ...toBoxSpec(o.text, o.box ?? null) };
-				return { box, error: refusal(box) };
-			});
-			const refused = boxes.flatMap(({ box, error }) => (error === null ? [] : [{ name: box.name, error }]));
-			const allowed = boxes.flatMap(({ box, error }) => (error === null ? [box] : []));
+			const boxes = objects.map((o) => ({
+				name: o.name,
+				x: o.x ?? null,
+				y: o.y ?? null,
+				...toBoxSpec(o.text, o.box ?? null),
+			}));
+			const errors = await refusals(BRIDGE_INFO, boxes, SCRIPTS_ALLOWED);
+			const checked = boxes.map((box, i) => ({ box, error: errors[i] ?? null }));
+			const refused = checked.flatMap(({ box, error }) => (error === null ? [] : [{ name: box.name, error }]));
+			const allowed = checked.flatMap(({ box, error }) => (error === null ? [box] : []));
 			const reply = allowed.length || connections.length ? await createFragment(allowed, connections) : NOTHING_BUILT;
 			if (!reply.ok) return fail(reply.error, null);
 			const { ports, ...report } = fragmentReport(reply, refused, reference);
@@ -324,7 +354,7 @@ export function registerEditingTools(server: McpServer): void {
 		async ({ text, box = null, x, y, varname = null }) => {
 			const spec = toBoxSpec(text, box);
 			if (spec.box === "object" && spec.atoms.length === 0) return fail("empty text", null);
-			const refused = refusal(spec);
+			const [refused = null] = await refusals(BRIDGE_INFO, [spec], SCRIPTS_ALLOWED);
 			if (refused !== null) return fail(refused, null);
 			return mutate("create_object", { ...spec, x, y, varname });
 		},

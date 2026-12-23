@@ -25,4 +25,4 @@ Files: edit the patch, its abstractions and scripts on disk with your own file t
 Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
 Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the literal content ('1 10, 0 500'); comments box:'comment'. Hand-typed message boxes read back with empty text.
 Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live patch doesn't expose port counts, so take them from get_object_docs. Every patchcord is verified: if Max refused one, the error carries the documented \`ports\` of the two objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
-Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused as new boxes: ask the user to add them by hand.`;
+Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused as new boxes: ask the user to add them by hand. With MAX_ALLOW_SCRIPTS set by the user, node.script and v8 are created if their script is beside the patch or listed in its .maxproj.`;

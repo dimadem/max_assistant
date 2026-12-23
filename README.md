@@ -125,7 +125,9 @@ another object.
 - **Port hints** — when Max refuses a patchcord, the error carries the
   documented outlets and inlets of the two objects.
 - **No code objects** — the assistant refuses to create objects that run
-  code (`js`, `v8`, `node.script`, `mxj`…); see [Safety](#safety).
+  code (`js`, `v8`, `node.script`, `mxj`…). The user can allow `node.script`
+  and `v8` with scripts of the project; see [Script boxes](#script-boxes) and
+  [Safety](#safety).
 - **Self-checks** — every result carries `warnings`: signal feedback loops
   without a delay ("infinite recursion") and invalid (`jbogus`) objects.
 - **Max console** — `get_console` returns what Max printed (errors flagged),
@@ -258,6 +260,19 @@ paths: Desktop doesn't inherit your shell PATH):
 Not verified yet: installing the `.mcpb` in Claude Desktop. The bundle is built
 and validated by `mcpb pack` only.
 
+### Script boxes
+
+By default the agent cannot create a box that runs code. To let it create
+`node.script` and `v8` boxes that run a script of the patch's project, set
+`MAX_ALLOW_SCRIPTS` to `1` (or `true`) in the environment of the MCP server and
+restart the server. Read [Safety](#safety) first: this lets the agent run code
+it wrote itself.
+
+- Claude Code: `claude mcp add max-msp -e MAX_ALLOW_SCRIPTS=1 -- node /path/to/max_assistant/code/mcp-server.js`
+- Codex: `env = { MAX_ALLOW_SCRIPTS = "1" }` under `[mcp_servers.max-msp]`
+- Claude Desktop, by hand: `"env": { "MAX_ALLOW_SCRIPTS": "1" }` next to `"args"`
+- Claude Desktop, as an extension: the switch **Allow project scripts** in its settings
+
 ### Windows
 
 **Not tested on Windows**: neither the bridge nor the server was ever run there.
@@ -354,6 +369,7 @@ src/                    by where the code runs
     patch-view.ts       the patch as the model sees it; warnings: feedback loops, jbogus objects
     max-paths.ts        where Max is on macOS and Windows, Max paths ↔ system paths
     project-files.ts    the .maxproj around a patch, the file a script box runs
+    project-scripts.ts  MAX_ALLOW_SCRIPTS: which node.script and v8 boxes may be created
     max-docs.ts         Max's doc paths: refpages, help patches, User Guide db
     object-index.ts     search index over *.maxref.xml
     guide.ts            User Guide search/read (node:sqlite, FTS4)
@@ -601,7 +617,38 @@ inside Max (`src/server/tools/editing.ts`): `js`, `jsui`, `v8`, `v8ui`, `v8.code
 `create_patch_fragment` fails that box only. The error asks the user to add
 the object by hand.
 
-This is a check on the class name of a new box, nothing more. Not covered:
+**With `MAX_ALLOW_SCRIPTS`** ([Script boxes](#script-boxes)) `node.script` and
+`v8` are created too, the others are not
+(`src/server/project-scripts.ts`), when
+
+- the patch is saved, and the first argument is the plain name of a script:
+  `.js`, `.mjs` or `.cjs` for node.script; `.js`, which may be left out, for v8;
+- the file is beside the patch or listed in its `.maxproj`, and is, links
+  resolved, in the project folder: that of the nearest `.maxproj` up the
+  folders, without one that of the patch;
+- the attributes are among `args`, `autostart`, `defer`, `restart`, `watch`
+  (node.script), `parameter_enable`, `parameter_mappable` (v8). Others could
+  start another program or file (`node_bin_path`, `options`);
+- there are no quotes, backslashes, commas or semicolons in the box, hence no
+  file name with spaces.
+
+This keeps the code in files of the project, where the user can read it. It
+does not judge the code: the agent writes such a file with its own tools,
+creates the box, and `@autostart 1` runs it at once — node.script with all the
+rights of the user. Not closed either:
+
+- **Messages to the box**: `script npm install …`, `read` or `compile` with
+  another file, an attribute (`node_bin_path …`).
+- **A file of the same name on Max's search path.** Max decides which file a
+  name means and does not say which one it took. The check looks where Max
+  documents that it looks first: beside the patch and in the project.
+- **Changes after the check**: of the file, and of the `.maxproj`, which draws
+  the bounds and which the agent can write too.
+- **The patch.** When the user goes to another patch between the check and the
+  creation, the box lands there. A locked target (`select_patch`) prevents it.
+
+Without the switch it is a check on the class name of a new box, nothing more.
+Not covered in either case:
 
 - **Messages.** The model can write any text into a message box (also
   `; max …` messages to Max itself). It is sent only when the box is

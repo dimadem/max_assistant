@@ -15,6 +15,9 @@ describe("toAtoms", () => {
 		expect(toAtoms("   cycle~    440 ", false)).toEqual(["cycle~", 440]);
 		expect(toAtoms("   ", false)).toEqual([]);
 	});
+	test("control characters separate like spaces", () => {
+		expect(toAtoms("v8\0x \x01js", false)).toEqual(["v8", "x", "js"]);
+	});
 	test("commas and semicolons are separate atoms only on request", () => {
 		expect(toAtoms("1 10, 0 500;", true)).toEqual([1, 10, ",", 0, 500, ";"]);
 		expect(toAtoms("1 10, 0", false)).toEqual([1, "10,", 0]);
@@ -70,6 +73,18 @@ describe("refusal", () => {
 
 	test("names the refused class and ignores letter case", () => {
 		expect(refused("  JS evil.js")).toStartWith('"js" runs code inside Max');
+	});
+
+	test("sees the class through quotes, escapes, punctuation and control characters", () => {
+		for (const text of [
+			'"js" evil.js',
+			'"node.script evil.js"',
+			"node\\.script evil.js",
+			"js, evil.js",
+			"v8;x",
+			"mxj\0x",
+		])
+			expect(refused(text)).toContain("runs code inside Max");
 	});
 
 	test("lets ordinary objects through, also ones that merely start alike", () => {

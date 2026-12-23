@@ -122,7 +122,7 @@ const server = Bun.spawn(["bun", join(import.meta.dir, "mcp-server.ts")], {
 	stdin: "pipe",
 	stdout: "pipe",
 	stderr: "inherit",
-	env: { ...process.env, MAX_BRIDGE_INFO: infoPath },
+	env: { ...process.env, MAX_BRIDGE_INFO: infoPath, MAX_ALLOW_SCRIPTS: "" },
 });
 const lines = server.stdout.pipeThrough(new TextDecoderStream()).getReader();
 let buffered = "";
