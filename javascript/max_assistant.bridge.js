@@ -8,7 +8,7 @@
   });
 
   // src/shared/bridge-contract.ts
-  var BRIDGE_VERSION = 43;
+  var BRIDGE_VERSION = 44;
 
   // src/bridge/audio-window.ts
   var MEASURE_SECONDS = { min: 0.2, max: 5 };
@@ -158,11 +158,14 @@
   function identityOf({ title, path }) {
     return { title, path };
   }
+  function label({ title, path }) {
+    return `"${title}" (${path ?? "never saved"})`;
+  }
   function isOpen(p) {
     return typeof p.filepath === "string";
   }
-  function isSame(a, b) {
-    return a.p === b.p || a.path !== null && a.path === b.path;
+  function isSame(chosen, open) {
+    return chosen.p === open.p || chosen.path !== null && chosen.path === open.path;
   }
 
   // src/bridge/shared.ts
@@ -207,7 +210,7 @@
   function fits(box, record) {
     if (record.varname)
       return box.varname === record.varname;
-    return box.maxclass === record.maxclass && box.rect.every((edge, i) => edge === record.rect[i]);
+    return box.maxclass === record.maxclass && box.inside === record.inside && box.rect.every((edge, i) => edge === record.rect[i]);
   }
   function xywh(r) {
     const round = (n) => Math.round(n * 100) / 100;
@@ -254,8 +257,8 @@
   }
 
   // src/bridge/location.ts
+  var seen = null;
   var location = [];
-  var located = null;
   function listObjects(patcher) {
     const skip = hostBox();
     const objs = [];
@@ -275,19 +278,27 @@
   function isSubpatcher(obj) {
     return subpatcherOf(obj) !== null;
   }
-  function toTopLevel() {
+  function startAt(patch) {
+    seen = patch ?? seen;
     location = [];
   }
-  function stepInto(box, among, name) {
+  function goAlong(target) {
+    if (location.length === 0)
+      seen = target;
+  }
+  function recordOf(box) {
     const { varname, maxclass, rect } = box;
-    return { box, among: new Set(among), record: { varname, maxclass, rect }, name };
+    return { varname, maxclass, rect, inside: subpatcherOf(box)?.name ?? "" };
+  }
+  function stepInto(box, among) {
+    return { box, among: new Set(among), record: recordOf(box) };
   }
   function findStep(step, boxes) {
     if (boxes.includes(step.box))
       return step.box;
     if (boxes.some((box) => step.among.has(box)))
       return null;
-    const [found, ...others] = boxes.filter((box) => fits(box, step.record));
+    const [found, ...others] = boxes.filter((box) => fits(recordOf(box), step.record));
     return found && others.length === 0 ? found : null;
   }
   function follow(target) {
@@ -299,26 +310,25 @@
       const inside = box && subpatcherOf(box);
       if (!inside)
         return null;
-      steps.push(stepInto(box, boxes, inside.name));
+      steps.push(stepInto(box, boxes));
       patcher = inside;
     }
     location = steps;
     return patcher;
   }
   function currentLevel(target) {
-    const elsewhere = location.length > 0 && located !== null && !isSame(located, target);
-    located = target;
-    const patcher = elsewhere ? null : follow(target.p);
+    const last = seen;
+    seen = target;
+    const moved = last !== null && !isSame(last, target);
+    const patcher = moved ? null : follow(target.p);
     if (patcher)
-      return { ok: true, patcher, patch: target, level: location.map(({ name }) => name) };
-    toTopLevel();
-    return {
-      ok: false,
-      error: `The subpatcher you were in is gone (deleted, not in the file Max read again, or another patch is the target now), and nothing was done. You are at the top level of "${target.title}" now: read the patch again.`
-    };
+      return { ok: true, patcher, patch: target, level: location.map(({ record }) => record.inside) };
+    location = [];
+    const why = moved ? `The user went to another patch, and nothing was done: you were in ${label(last)}, edits go to ${label(target)} now, at its top level. Read that patch before you edit it, or choose the other one with select_patch.` : `The subpatcher you were in is gone (deleted, or not in the file Max read again), and nothing was done. You are at the top level of ${label(target)} now: read the patch again.`;
+    return { ok: false, error: why };
   }
   function enter(box, { patcher }) {
-    location.push(stepInto(box, listObjects(patcher), ""));
+    location.push(stepInto(box, listObjects(patcher)));
   }
   function leave() {
     return location.pop() !== undefined;
@@ -405,9 +415,14 @@
   var windows = [];
   var opening = new Set;
   var NO_TARGET = "No patch is chosen: click its window in Max, choose an open one with select_patch, or open a file with open_patch.";
-  function notOpen({ title, path }) {
+  function noneChosen(open) {
+    const titles = open.map(({ title }) => `"${title}"`).join(", ");
+    return `No patch is chosen, and nothing was done. Open patches: ${titles}. Choose one with select_patch, or ask the user to click its window in Max.`;
+  }
+  function notOpen(patch) {
+    const { path } = patch;
     const why = path !== null && opening.has(path) ? "Max was asked to open it, and most likely shows its window when the user is back at Max: ask the user to go there, do not repeat open_patch" : "it was closed, or Max could not open it. Open it with open_patch";
-    return `Edits go to the patch "${title}" (${path ?? "never saved"}), but it is not open: ${why}. No other patch is used instead: choose one with select_patch, or follow the window the user goes to, select_patch with null.`;
+    return `Edits go to the patch ${label(patch)}, but it is not open: ${why}. No other patch is used instead: choose one with select_patch, or follow the window the user goes to, select_patch with null.`;
   }
   function forget(closed) {
     windows = windows.filter(({ p }) => p !== closed);
@@ -473,8 +488,9 @@
     if (!patch && focused && !current(focused))
       focused = null;
   }
-  function lockTo(path) {
-    locked = { p: null, title: (path.split("/").pop() ?? path).replace(/\.maxpat$/, ""), path };
+  function lockTo(file) {
+    const { path } = file;
+    locked = { ...file, p: null };
     const asked = opening.has(path);
     opening.add(path);
     return !asked;
@@ -483,8 +499,10 @@
     if (!isStandalone())
       return { ok: true, target: read(ownTop()) };
     const chosen = locked ?? focused;
-    if (!chosen)
-      return { ok: true, target: null };
+    if (!chosen) {
+      const open = openPatches();
+      return open.length ? { ok: false, error: noneChosen(open) } : { ok: true, target: null };
+    }
     const target = current(chosen);
     return target ? { ok: true, target } : { ok: false, error: notOpen(chosen) };
   }
@@ -650,7 +668,11 @@
       const found = findTarget();
       if (!found.ok)
         return found;
-      const target = found.target ?? openTarget();
+      let { target } = found;
+      if (!target) {
+        target = openTarget();
+        startAt(target);
+      }
       const at = currentLevel(target);
       if (!at.ok)
         return at;
@@ -758,7 +780,9 @@
           ok: false,
           error: "The bridge lives in the patch it edits: it can't work on another one. Open it in Max by hand."
         };
-      const asked = lockTo(cmd.path);
+      const file = { p: null, title: nameOf(cmd.path).replace(/\.maxpat$/, ""), path: cmd.path };
+      const asked = lockTo(file);
+      startAt(file);
       if (asked)
         messnamed("max", "openfile", `max_assistant_${Date.now()}`, cmd.path);
       return { ok: true, asked };
@@ -797,7 +821,7 @@
           ok: false,
           error: `Max has unsaved changes that closing would lose: ${modified.join(", ")} (paths: get_project_files, \`unsaved: true\`). They may be edits, or only Max's mark on a patcher whose node.script or v8 file changed on disk: Max does not tell which. Ask the user. save_patch saves the patch itself; a file inside it the user saves in Max.`
         };
-      toTopLevel();
+      startAt(found.target);
       closeTarget(found.target);
       return { ok: true, patch: { title, path } };
     }
@@ -813,8 +837,9 @@
         return found;
       if (!found.target)
         return { ok: true, context: NO_PATCH, note: NO_PATCH_NOTE };
-      const seen = show(found.target);
-      return seen.ok ? { ...seen, note: null } : seen;
+      goAlong(found.target);
+      const shown = show(found.target);
+      return shown.ok ? { ...shown, note: null } : shown;
     },
     list_patches() {
       return { ok: true, patches: listPatches() };
@@ -836,7 +861,8 @@
         }
         lock(chosen);
       }
-      toTopLevel();
+      const found = findTarget();
+      startAt(found.ok ? found.target : null);
       return { ok: true, patches: listPatches() };
     },
     open_subpatcher(cmd) {

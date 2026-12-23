@@ -20271,7 +20271,7 @@ import { readFileSync as readFileSync2 } from "node:fs";
 import { dirname, join } from "node:path";
 
 // src/shared/bridge-contract.ts
-var BRIDGE_VERSION = 43;
+var BRIDGE_VERSION = 44;
 
 // src/server/bridge-token.ts
 import { randomBytes } from "node:crypto";
@@ -20396,7 +20396,8 @@ Workflow
 5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
 6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
 
-Patches: edits go to the patch window the user focused last; list_patches shows the open ones, select_patch and open_patch (a .maxpat file) lock edits to one. If it is closed, edits are refused.
+Patches: edits go to the patch window the user focused last; list_patches shows the open ones, select_patch and open_patch (a .maxpat file) lock edits to one. If it is closed, or none was chosen of those that are open, edits are refused.
+- When the user went to another patch than the one you saw last, the next edit is refused once, and nothing is done: the error names both. Read the new patch before you edit it, or go back to yours with select_patch.
 Subpatchers: a box with \`subpatcher: true\` ('p name') is entered with open_subpatcher and left with close_subpatcher; in between every tool works on that level. Create one with the text 'p name'; 'inlet' / 'outlet' objects inside it become its ports.
 
 Files: edit the patch, its abstractions and scripts on disk with your own file tools.
@@ -20407,7 +20408,7 @@ Files: edit the patch, its abstractions and scripts on disk with your own file t
 Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
 Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the content ('1 10, 0 500'); comments box:'comment'. Hand-typed messages read back empty.
 Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; their number is in get_object_docs, not in the live patch. If Max refuses a cord, the error has the documented \`ports\` of both objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
-Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused as new boxes: ask the user to add them by hand. With MAX_ALLOW_SCRIPTS set by the user, node.script and v8 are created if their script is beside the patch or listed in its .maxproj.`;
+Objects that run code (js, v8, node.script, mxj, jit.gl.lua…), and any box with @jspainterfile, are refused as new boxes: ask the user to add them by hand. With MAX_ALLOW_SCRIPTS set by the user, node.script and v8 are created if their script is beside the patch or listed in its .maxproj.`;
 // src/server/prompts.ts
 var userPrompt = (text) => ({
   messages: [{ role: "user", content: { type: "text", text } }]
@@ -21238,8 +21239,10 @@ var RUNS_CODE = new Set([
   "mxj",
   "mxj~",
   "jit.gl.lua",
-  "newobj"
+  "newobj",
+  "newex"
 ]);
+var PAINTER = "@jspainterfile";
 var SCRIPT_OBJECTS = [
   {
     name: "node.script",
@@ -21248,16 +21251,17 @@ var SCRIPT_OBJECTS = [
   },
   { name: "v8", extensions: [".js", ""], attributes: ["parameter_enable", "parameter_mappable"] }
 ];
+function readings(text) {
+  const plain = text.replace(/\\/g, "").toUpperCase().toLowerCase();
+  return [plain.replace(/"/g, ""), plain.replace(/"/g, " ")];
+}
 function codeObject({ box, text }) {
   if (box !== "object")
     return null;
-  const plain = text.replace(/\\/g, "");
-  const names = [plain.replace(/"/g, ""), plain.replace(/"/g, " ")].map((reading) => {
-    const [name = ""] = reading.match(/[^\s,;]+/) ?? [];
-    return name.toUpperCase().toLowerCase();
-  });
+  const names = readings(text).map((reading) => /[^\s,;]+/.exec(reading)?.[0] ?? "");
   return names.find((name) => RUNS_CODE.has(name)) ?? null;
 }
+var hasPainter = ({ box, text }) => box === "object" && readings(text).some((reading) => reading.includes(PAINTER));
 var scriptObject = (name) => SCRIPT_OBJECTS.find((object) => object.name === name) ?? null;
 function textRefusal({ name, extensions, attributes }, text) {
   const [, file = "", ...rest] = text.split(/\s+/);
@@ -21291,6 +21295,8 @@ function fileRefusal({ name }, file, patch) {
   return null;
 }
 function refusal(spec, files, volumes) {
+  if (hasPainter(spec))
+    return `${PAINTER} runs a JavaScript file inside Max, so the assistant does not create a box with it. Leave it out, or ask the user to set it by hand.`;
   const name = codeObject(spec);
   if (name === null)
     return null;
@@ -21338,30 +21344,29 @@ function portHints(cords, { boxes }, reference) {
 }
 
 // src/server/tools/editing.ts
-var PREFIX = /^(message|msg|comment)\b\s*/;
-function kindOf(prefix) {
-  return prefix === "comment" ? "comment" : "message";
-}
+var PREFIX = /^(message|msg|comment)(?:\s+|$)/;
 function toBoxSpec(text, box) {
   const content = text.trim();
-  const m = PREFIX.exec(content);
-  const kind = box ?? (m?.[1] ? kindOf(m[1]) : "object");
-  if (kind === "object")
-    return { box: kind, text: content.replace(/[\s\p{Cc}]/gu, " ").trim() };
-  return { box: kind, text: m?.[1] && kindOf(m[1]) === kind ? content.slice(m[0].length) : content };
+  const [prefix, word] = (box === null ? PREFIX.exec(content) : null) ?? [];
+  if (prefix)
+    return { box: word === "comment" ? "comment" : "message", text: content.slice(prefix.length) };
+  const kind = box ?? "object";
+  return { box: kind, text: kind === "object" ? content.replace(/[\s\p{Cc}]/gu, " ").trim() : content };
 }
 async function change(bridge, type, params) {
   const reply = await bridge.call(type, params);
   return reply.ok ? json(describeEdit(reply.context)) : fail(reply.error, null);
 }
+var missingEnd = ({ from, to }, missing) => [from, to].find((end) => missing.some(({ name }) => name === end)) ?? null;
 function creationReport({ context, ...result }, refused, reference) {
+  const objects = [...refused.objects, ...result.failed.objects];
   const created = new Map(result.objects.map((o) => [o.name, o.id]));
   const idOf = (ref) => created.get(ref) ?? ref;
-  const cords = result.failed.connections.map((c) => ({ ...c, from: idOf(c.from), to: idOf(c.to) }));
+  const cords = result.failed.connections.filter((c) => missingEnd(c, objects) === null).map((c) => ({ ...c, from: idOf(c.from), to: idOf(c.to) }));
   return {
     objects: result.objects,
     connected: result.connected,
-    failed: { objects: [...refused, ...result.failed.objects], connections: result.failed.connections },
+    failed: { objects, connections: [...refused.connections, ...result.failed.connections] },
     ports: portHints(cords, context, reference)
   };
 }
@@ -21377,7 +21382,7 @@ var CORD = strictObject({
 function registerEditingTools(server, bridge) {
   server.registerTool("create_objects", {
     title: "Create boxes",
-    description: "Create boxes and patchcords in ONE call. A box is called by its `name` in `connections`, and that becomes its id (with a number added when it is taken: the ids are in the answer); connections may also use existing ids. Omit x/y for auto-layout by signal flow below existing objects. The answer names the `patch` and the `level` in it that it all went to. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
+    description: "Create boxes and patchcords in ONE call. `connections` call a box by its `name` here, or by its id when it exists already. The id of a new box is its name with `_` in place of everything but letters (a–z, A–Z), digits and `_`, and with a number added when that is taken: take the ids from the answer. Omit x/y for auto-layout by signal flow below existing objects. The answer names the `patch` and the `level` in it that it all went to. Items that fail are listed in `failed` (the rest is built), with the documented `ports` of objects whose patchcord Max refused.",
     inputSchema: strictObject({
       objects: array(strictObject({
         text: string2().describe("Object text as typed into the box: 'cycle~ 440', or message/comment content"),
@@ -21400,11 +21405,17 @@ function registerEditingTools(server, bridge) {
     }));
     const errors = await refusals(bridge, boxes);
     const checked = boxes.map((box, i) => ({ box, error: errors[i] ?? null }));
-    const refused = checked.flatMap(({ box, error }) => error === null ? [] : [{ name: box.name, error }]);
+    const missing = checked.flatMap(({ box, error }) => error === null ? [] : [{ name: box.name, error }]);
     const allowed = checked.flatMap(({ box, error }) => error === null ? [box] : []);
-    if (allowed.length + connections.length === 0)
-      return someFailed({ objects: refused, connections: [] }, {});
-    const reply = await bridge.call("create_objects", { objects: allowed, connections });
+    const ends = connections.map((cord) => ({ cord, end: missingEnd(cord, missing) }));
+    const refused = {
+      objects: missing,
+      connections: ends.flatMap(({ cord, end }) => end === null ? [] : [{ ...cord, error: `the box "${end}" was refused: see failed.objects` }])
+    };
+    const cords = ends.flatMap(({ cord, end }) => end === null ? [cord] : []);
+    if (allowed.length + cords.length === 0)
+      return someFailed(refused, {});
+    const reply = await bridge.call("create_objects", { objects: allowed, connections: cords });
     if (!reply.ok)
       return fail(reply.error, null);
     const { ports, failed, ...built } = creationReport(reply, refused, reference);
@@ -21662,7 +21673,7 @@ function registerNavigationTools(server, bridge) {
   }, async () => patches(bridge, "list_patches", {}));
   server.registerTool("select_patch", {
     title: "Choose patch",
-    description: "Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Either way you are at the top level of the patch afterwards. Edits never move to another patch by themselves: when the chosen one is closed, they are refused. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
+    description: "Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Either way you are at the top level of the patch afterwards. Edits never move to another patch unnoticed: when the chosen one is closed, they are refused; when the user went to another one while you follow the focus, the next edit is refused once. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
     inputSchema: strictObject({ title: string2().nullable().describe("Exact title from list_patches, or null") }),
     annotations: WRITE
   }, async ({ title }) => patches(bridge, "select_patch", { title, path: null }));
@@ -21694,15 +21705,17 @@ function registerReadingTools(server, bridge) {
   }, async () => withContext(bridge, ({ context, note }) => json({ ...describePatch(context), ...note ? { note } : {} })));
   server.registerTool("get_object_connections", {
     title: "Object connections",
-    description: "Inputs and outputs of one object by id.",
+    description: "Inputs and outputs of one object by id, with the `patch` and the `level` it is on.",
     inputSchema: strictObject({ id: string2().describe("Object id from get_patch_context") }),
     annotations: READ
   }, async ({ id }) => withContext(bridge, ({ context }) => {
     const { objects, connections } = describeContent(context, { rect: true });
     const object = objects.find((o) => o.id === id);
+    const place = placeOf(context);
     if (!object)
-      return fail(`Object "${id}" not found. Ids: ${objects.map((o) => o.id).join(", ")}`, null);
+      return fail(`Object "${id}" not found. Ids: ${objects.map((o) => o.id).join(", ")}`, place);
     return json({
+      ...place,
       object,
       inputs: connections.filter((c) => c.to === id),
       outputs: connections.filter((c) => c.from === id)
