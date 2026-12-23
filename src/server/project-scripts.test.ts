@@ -171,7 +171,8 @@ describe("refused", () => {
 let asked: string[] = [];
 let patch: string | null = main;
 let created: string[] = [];
-const bridge = serveFakeBridge((body) => {
+const infoPath = join(root, ".bridge.json");
+const bridge = serveFakeBridge(infoPath, (body) => {
 	const cmd: { type: string; objects: { name: string; text: string }[] } = JSON.parse(body);
 	asked.push(cmd.type);
 	const context = { patch: "main", path: [], boxes: [], connections: [] };
@@ -182,8 +183,6 @@ const bridge = serveFakeBridge((body) => {
 	return { ok: true, objects, connected: 0, failed: { objects: [], connections: [] }, context };
 });
 afterAll(() => bridge.stop());
-const infoPath = join(root, ".bridge.json");
-writeFileSync(infoPath, JSON.stringify(bridge.info));
 
 describe("refusals", () => {
 	const ask = async (texts: string[], scriptsAllowed: boolean) => {

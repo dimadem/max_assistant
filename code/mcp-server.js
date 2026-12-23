@@ -20281,7 +20281,7 @@ Files: edit the patch, its abstractions and scripts on disk with your own file t
 Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
 Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the literal content ('1 10, 0 500'); comments box:'comment'. Hand-typed message boxes read back with empty text.
 Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; the live patch doesn't expose port counts, so take them from get_object_docs. Every patchcord is verified: if Max refused one, the error carries the documented \`ports\` of the two objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.
-Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused as new boxes: ask the user to add them by hand.`;
+Objects that run code (js, v8, node.script, mxj, jit.gl.lua…) are refused as new boxes: ask the user to add them by hand. With MAX_ALLOW_SCRIPTS set by the user, node.script and v8 are created if their script is beside the patch or listed in its .maxproj.`;
 // src/server/prompts.ts
 var userPrompt = (text) => ({
   messages: [{ role: "user", content: { type: "text", text } }]
@@ -20299,9 +20299,12 @@ Read the patch first, look up every object you're unsure about (search_objects /
 }
 
 // src/server/bridge-client.ts
-import { readFileSync } from "node:fs";
+import { readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname2, join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// src/shared/bridge-contract.ts
+var BRIDGE_VERSION = 41;
 
 // src/shared/package-root.ts
 import { existsSync } from "node:fs";
@@ -20318,33 +20321,144 @@ function packageRoot(from) {
   }
 }
 
+// src/server/bridge-token.ts
+import { randomBytes } from "node:crypto";
+import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { setTimeout as setTimeout2 } from "node:timers/promises";
+var TOKEN = /^[0-9a-f]{64}$/;
+var READS = 20;
+var READ_PAUSE_MS = 10;
+async function bridgeToken(path) {
+  const made = randomBytes(32).toString("hex");
+  try {
+    writeFileSync(path, made, { flag: "wx", mode: 384 });
+    return made;
+  } catch (e) {
+    if (!(e instanceof Error && ("code" in e) && e.code === "EEXIST"))
+      throw e;
+  }
+  if (statSync(path).mode & 127)
+    chmodSync(path, 384);
+  for (let read = 0;read < READS; read++) {
+    const found = readFileSync(path, "utf-8");
+    if (TOKEN.test(found))
+      return found;
+    await setTimeout2(READ_PAUSE_MS);
+  }
+  throw new Error(`${path} holds no token. Delete it: the next command makes a new one.`);
+}
+
 // src/server/bridge-client.ts
 var PROJECT_ROOT = packageRoot(dirname2(fileURLToPath(import.meta.url)));
 var BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join2(PROJECT_ROOT, ".bridge.json");
 var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge.";
 var bareBridge = (cannot) => `This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge, or [max_assistant.bridge http] in the patch).`;
-async function callBridge(infoPath, type, params) {
+function readInfo(path) {
   try {
-    const info = JSON.parse(readFileSync(infoPath, "utf-8"));
+    const info = JSON.parse(readFileSync2(path, "utf-8"));
+    if (typeof info !== "object" || info === null)
+      return null;
+    if (!("port" in info) || typeof info.port !== "number")
+      return null;
+    return { port: info.port, version: "version" in info && typeof info.version === "number" ? info.version : null };
+  } catch {
+    return null;
+  }
+}
+function versionMismatch(bridge) {
+  if (bridge === BRIDGE_VERSION)
+    return null;
+  if (bridge !== null && bridge > BRIDGE_VERSION)
+    return `Nothing was sent to Max: this MCP server (version ${BRIDGE_VERSION}) is older than the Max bridge (version ${bridge}). Update the MCP server and restart it (restart the session of the MCP client).`;
+  return `Nothing was sent to Max: the Max bridge (version ${bridge ?? "unknown"}) is older than this MCP server (version ${BRIDGE_VERSION}). Update the Max Assistant package, then in Max close Extras > Max Assistant Bridge and open it again.`;
+}
+var failure = (error) => ({ ok: false, error });
+async function callBridge(infoPath, type, params) {
+  const info = readInfo(infoPath);
+  if (info === null)
+    return failure(NOT_RUNNING);
+  const mismatch = versionMismatch(info.version);
+  if (mismatch !== null)
+    return failure(mismatch);
+  let token;
+  try {
+    token = await bridgeToken(join2(dirname2(infoPath), ".bridge-token"));
+  } catch (e) {
+    return failure(`Nothing was sent to Max: no bridge token. ${e}`);
+  }
+  try {
     const res = await fetch(`http://127.0.0.1:${info.port}/command`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-bridge-token": info.token },
+      headers: { "content-type": "application/json", "x-bridge-token": token },
       body: JSON.stringify({ type, ...params })
     });
     const reply = await res.json();
     return reply;
   } catch {
-    return { ok: false, error: NOT_RUNNING };
+    return failure(NOT_RUNNING);
   }
 }
 
 // src/server/max-docs.ts
-import { existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync as existsSync3, readdirSync as readdirSync3, readFileSync as readFileSync4 } from "node:fs";
 import { homedir } from "node:os";
 import { join as join4 } from "node:path";
 
+// src/server/max-paths.ts
+import { readdirSync, realpathSync } from "node:fs";
+import { posix, win32 } from "node:path";
+function maxFolders(platform, home) {
+  if (platform === "win32") {
+    const drive = win32.parse(home).root;
+    return {
+      resources: win32.join(drive, "Program Files", "Cycling '74", "Max 9", "resources"),
+      user: win32.join(home, "Documents", "Max 9"),
+      shared: win32.join(drive, "ProgramData", "Max 9")
+    };
+  }
+  return {
+    resources: "/Applications/Max.app/Contents/Resources/C74",
+    user: posix.join(home, "Documents", "Max 9"),
+    shared: "/Users/Shared/Max 9"
+  };
+}
+function isInApp(path, platform) {
+  return platform === "win32" ? win32.normalize(path).toLowerCase().includes("\\cycling '74\\max 9\\") : path.includes("/Max.app/Contents/");
+}
+function namesIn(folder) {
+  try {
+    return readdirSync(folder).sort();
+  } catch {
+    return [];
+  }
+}
+function isBootVolume(volume, volumes) {
+  try {
+    return realpathSync(posix.join(volumes, volume)) === "/";
+  } catch {
+    return false;
+  }
+}
+function fromMaxPath(path, volumes, platform) {
+  if (platform === "win32")
+    return win32.normalize(path);
+  const [, volume, rest] = /^([^/:]+):(\/.*)$/.exec(path) ?? [];
+  if (!volume || !rest)
+    return path;
+  return isBootVolume(volume, volumes) ? rest : posix.join(volumes, volume, rest);
+}
+function toMaxPath(path, volumes, platform) {
+  if (platform === "win32")
+    return path.replaceAll("\\", "/");
+  const [volume, ...rest] = posix.relative(volumes, path).split("/");
+  if (volume && volume !== ".." && !isBootVolume(volume, volumes))
+    return `${volume}:/${rest.join("/")}`;
+  const boot = namesIn(volumes).find((name) => isBootVolume(name, volumes));
+  return boot ? `${boot}:${path}` : path;
+}
+
 // src/server/object-index.ts
-import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2 } from "node:fs";
+import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
 import { join as join3 } from "node:path";
 function decodeEntities(s) {
   return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
@@ -20384,15 +20498,15 @@ function buildIndex(refpagesRoot) {
   const out = [];
   if (!existsSync2(refpagesRoot))
     return out;
-  for (const dir of readdirSync(refpagesRoot, { withFileTypes: true })) {
+  for (const dir of readdirSync2(refpagesRoot, { withFileTypes: true })) {
     if (!dir.isDirectory())
       continue;
     const dirPath = join3(refpagesRoot, dir.name);
-    for (const file of readdirSync(dirPath)) {
+    for (const file of readdirSync2(dirPath)) {
       if (!file.endsWith(".maxref.xml"))
         continue;
       try {
-        const entry = parseRefpage(readFileSync2(join3(dirPath, file), "utf-8"));
+        const entry = parseRefpage(readFileSync3(join3(dirPath, file), "utf-8"));
         if (entry)
           out.push(entry);
       } catch {}
@@ -20506,15 +20620,11 @@ ${cleanText(inner)}`;
 }
 
 // src/server/max-docs.ts
-var C74 = "/Applications/Max.app/Contents/Resources/C74";
-var MAX_REFPAGES = `${C74}/docs/refpages`;
-var USERGUIDE_DB = `${C74}/docs/userguide/userguide_search.sqlite`;
-var MAX_APP_HELP = `${C74}/help`;
-var MAX_USER_ROOTS = [
-  join4(homedir(), "Documents/Max 9/Library"),
-  join4(homedir(), "Documents/Max 9/Packages"),
-  "/Users/Shared/Max 9/Packages"
-];
+var { resources, user, shared } = maxFolders(process.platform, homedir());
+var MAX_REFPAGES = join4(resources, "docs", "refpages");
+var USERGUIDE_DB = join4(resources, "docs", "userguide", "userguide_search.sqlite");
+var MAX_APP_HELP = join4(resources, "help");
+var MAX_USER_ROOTS = [join4(user, "Library"), join4(user, "Packages"), join4(shared, "Packages")];
 var REF_DIRS = ["max-ref", "msp-ref", "jit-ref", "m4l-ref"];
 function findHelpPatch(maxclass) {
   const filename = `${maxclass}.maxhelp`;
@@ -20523,7 +20633,7 @@ function findHelpPatch(maxclass) {
       const flat = join4(MAX_APP_HELP, filename);
       if (existsSync3(flat))
         return flat;
-      for (const entry of readdirSync2(MAX_APP_HELP, { withFileTypes: true })) {
+      for (const entry of readdirSync3(MAX_APP_HELP, { withFileTypes: true })) {
         if (!entry.isDirectory())
           continue;
         const p = join4(MAX_APP_HELP, entry.name, filename);
@@ -20536,7 +20646,7 @@ function findHelpPatch(maxclass) {
     if (!existsSync3(root))
       continue;
     try {
-      for (const entry of readdirSync2(root, { withFileTypes: true })) {
+      for (const entry of readdirSync3(root, { withFileTypes: true })) {
         if (!entry.isDirectory())
           continue;
         const p = join4(root, entry.name, "help", filename);
@@ -20551,7 +20661,7 @@ function findRefpage(name) {
   for (const dir of REF_DIRS) {
     const p = join4(MAX_REFPAGES, dir, `${name}.maxref.xml`);
     if (existsSync3(p))
-      return readFileSync3(p, "utf-8");
+      return readFileSync4(p, "utf-8");
   }
   return null;
 }
@@ -20818,7 +20928,7 @@ function registerConsoleTools(server) {
 }
 
 // src/server/tools/docs.ts
-import { readFileSync as readFileSync4 } from "node:fs";
+import { readFileSync as readFileSync5 } from "node:fs";
 
 // src/server/guide.ts
 import { existsSync as existsSync4 } from "node:fs";
@@ -20940,7 +21050,7 @@ function registerDocsTools(server) {
     if (!path)
       return fail(`No help patch found for "${name}"`, null);
     try {
-      const raw = JSON.parse(readFileSync4(path, "utf-8"));
+      const raw = JSON.parse(readFileSync5(path, "utf-8"));
       return json({ path, ...describePatch(convertMaxpat(raw), { path: false, rect: false, warnings: true }) });
     } catch (e) {
       return fail(`Failed to read ${path}: ${e instanceof Error ? e.message : e}`, null);
@@ -20974,12 +21084,140 @@ function registerDocsTools(server) {
   });
 }
 
+// src/server/project-files.ts
+import { readFileSync as readFileSync6, statSync as statSync2 } from "node:fs";
+import { dirname as dirname3, extname, isAbsolute, join as join5 } from "node:path";
+var VOLUMES = "/Volumes";
+function stat(path) {
+  try {
+    return statSync2(path);
+  } catch {
+    return null;
+  }
+}
+var isFile = (path) => stat(path)?.isFile() ?? false;
+var modifiedAt = (path) => stat(path)?.mtimeMs ?? null;
+function identity(path) {
+  try {
+    const { dev, ino } = statSync2(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return null;
+  }
+}
+function sameFile(a, b) {
+  const one = identity(a);
+  return one !== null && one === identity(b);
+}
+var isInMaxApp = (path) => isInApp(path, process.platform);
+var posixPath = (path, volumes) => fromMaxPath(path, volumes, process.platform);
+var maxPath = (path, volumes) => toMaxPath(path, volumes, process.platform);
+function findProject(file) {
+  let folder = dirname3(file);
+  while (true) {
+    const project = namesIn(folder).find((name) => name.endsWith(".maxproj"));
+    if (project)
+      return join5(folder, project);
+    const parent = dirname3(folder);
+    if (parent === folder)
+      return null;
+    folder = parent;
+  }
+}
+function projectContents(project) {
+  try {
+    const { contents = {} } = JSON.parse(readFileSync6(project, "utf-8"));
+    return Object.entries(contents).flatMap(([group, files]) => Object.entries(files).map(([name, { singleton }]) => ({
+      name,
+      path: join5(dirname3(project), singleton?.projectrelativepath ?? group, name)
+    })));
+  } catch {
+    return [];
+  }
+}
+function fileNames({ object, file }) {
+  return object === "node.script" || extname(file) ? [file] : [file, `${file}.js`];
+}
+function locateScripts(files, volumes) {
+  const patch = files.patch.path === null ? null : posixPath(files.patch.path, volumes);
+  const project = patch === null ? null : findProject(patch);
+  const listed = project === null ? [] : projectContents(project);
+  const locate = (script) => {
+    const patcher = script.patcher === null ? null : posixPath(script.patcher, volumes);
+    const folders = [patch, patcher].flatMap((path) => path === null ? [] : [dirname3(path)]);
+    const names = fileNames(script).map((name) => posixPath(name, volumes));
+    const candidates = [
+      ...names.filter(isAbsolute),
+      ...folders.flatMap((folder) => names.filter((name) => !isAbsolute(name)).map((name) => join5(folder, name))),
+      ...listed.filter(({ name }) => names.includes(name)).map(({ path }) => path),
+      ...script.found === null ? [] : [posixPath(script.found, volumes)]
+    ];
+    return candidates.find(isFile) ?? null;
+  };
+  return { project, scripts: files.scripts.map((script) => ({ ...script, path: locate(script) })) };
+}
+
+// src/server/project-scripts.ts
+import { readdirSync as readdirSync4, realpathSync as realpathSync2 } from "node:fs";
+import { basename, dirname as dirname4, extname as extname2, isAbsolute as isAbsolute2, join as join6, relative, sep } from "node:path";
+var SCRIPTS_ALLOWED = ["1", "true"].includes(process.env["MAX_ALLOW_SCRIPTS"] ?? "");
+var SCRIPT_OBJECTS = [
+  {
+    name: "node.script",
+    extensions: [".js", ".mjs", ".cjs"],
+    attributes: ["args", "autostart", "defer", "restart", "watch"]
+  },
+  { name: "v8", extensions: [".js", ""], attributes: ["parameter_enable", "parameter_mappable"] }
+];
+var scriptObject = (name) => SCRIPT_OBJECTS.find((object) => object.name === name) ?? null;
+function isInside(folder, file) {
+  const path = relative(realpathSync2.native(folder), realpathSync2.native(file));
+  return path.split(sep)[0] !== ".." && !isAbsolute2(path);
+}
+function textRefusal({ name, extensions, attributes }, atoms) {
+  const [, file = "", ...rest] = atoms;
+  if (atoms.some((atom) => /["\\,;]/.test(String(atom))))
+    return `Quotes, backslashes, commas and semicolons are refused in a ${name} box: Max reads them in its own way. Use a file name and arguments without them, and without spaces.`;
+  if (typeof file !== "string" || !file || file.startsWith("@"))
+    return `The first argument of ${name} has to be its script file, before any attribute: "${name} my-script.js".`;
+  if (/[/:]/.test(file))
+    return `"${file}" is a path. Write the file name alone: Max finds it beside the patch or by the .maxproj.`;
+  if (!extensions.includes(extname2(file)))
+    return `"${file}" is not a script ${name} may run here: ${extensions.filter(Boolean).join(", ")} only.`;
+  const unsafe = rest.find((atom) => typeof atom === "string" && atom.startsWith("@") && !attributes.includes(atom.slice(1)));
+  return unsafe ? `${unsafe} is not allowed in a ${name} box, only ${attributes.map((attribute) => `@${attribute}`).join(", ")}. Leave it out, or ask the user to set it by hand.` : null;
+}
+function fileRefusal(file, patch) {
+  const project = findProject(patch);
+  const names = extname2(file) ? [file] : [file, `${file}.js`];
+  const listed = project === null ? [] : projectContents(project).filter(({ name }) => names.includes(name));
+  const found = [...names.map((name) => join6(dirname4(patch), name)), ...listed.map(({ path }) => path)].filter(isFile);
+  if (found.length === 0)
+    return project === null ? `There is no ${file} beside the patch, in ${dirname4(patch)}. Write the file there first.` : `Max would not find ${file}: it is not beside the patch, in ${dirname4(patch)}, and ${project} lists no such file. Write it beside the patch, or list it in the .maxproj under contents → code, with its folder in singleton.projectrelativepath ("./code").`;
+  const folder = dirname4(project ?? patch);
+  for (const path of found) {
+    if (!readdirSync4(dirname4(path)).includes(basename(path)))
+      return `${path} is spelled differently on disk. Use the exact file name, letter case included.`;
+    if (!isInside(folder, path))
+      return `${path} is really ${realpathSync2.native(path)}, outside the project folder ${folder}. Only scripts of the project are allowed: put the file itself there.`;
+  }
+  return null;
+}
+function scriptRefusal(object, { atoms }, files, volumes) {
+  const refused = textRefusal(object, atoms);
+  if (refused !== null)
+    return refused;
+  if (files.patch.path === null)
+    return "The patch was never saved, so it has no folder to take the script from. Ask the user to save it once (File > Save).";
+  return fileRefusal(String(atoms[1]), posixPath(files.patch.path, volumes));
+}
+
 // src/server/tools/editing.ts
 var NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 var PREFIX = /^(message|msg|comment)\b\s*/;
 function toAtoms(text, splitPunctuation) {
   const spaced = splitPunctuation ? text.replace(/([,;])/g, " $1 ") : text;
-  return spaced.trim().split(/\s+/).filter(Boolean).map((t) => NUMBER.test(t) ? Number(t) : t);
+  return spaced.split(/[\s\p{Cc}]+/u).filter(Boolean).map((t) => NUMBER.test(t) ? Number(t) : t);
 }
 function kindOf(prefix) {
   return prefix === "comment" ? "comment" : "message";
@@ -21007,11 +21245,26 @@ var RUNS_CODE = new Set([
   "mxj~",
   "jit.gl.lua"
 ]);
+function objectName(spec) {
+  const name = spec.box === "object" ? String(spec.atoms[0] ?? "") : "";
+  return name.replace(/["\\]|[,;].*/g, "").toLowerCase();
+}
 function refusal(spec) {
-  if (spec.box !== "object")
+  const name = objectName(spec);
+  if (!RUNS_CODE.has(name))
     return null;
-  const name = String(spec.atoms[0] ?? "").toLowerCase();
-  return RUNS_CODE.has(name) ? `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.` : null;
+  const refused = `"${name}" runs code inside Max, so the assistant does not create it. Ask the user to add this object to the patch by hand.`;
+  return scriptObject(name) ? `${refused} Or the user can allow scripts of the patch's project: MAX_ALLOW_SCRIPTS=1 in the environment of this MCP server.` : refused;
+}
+async function refusals(infoPath, specs, scriptsAllowed) {
+  const allowedObject = (spec) => scriptsAllowed ? scriptObject(objectName(spec)) : null;
+  const files = specs.some(allowedObject) ? await callBridge(infoPath, "get_files", {}) : null;
+  return specs.map((spec) => {
+    const object2 = allowedObject(spec);
+    if (object2 === null || files === null)
+      return refusal(spec);
+    return files.ok ? scriptRefusal(object2, spec, files, VOLUMES) : files.error;
+  });
 }
 var COL = 150;
 var ROW = 50;
@@ -21125,12 +21378,16 @@ function registerEditingTools(server) {
     }),
     annotations: WRITE
   }, async ({ objects, connections }) => {
-    const boxes = objects.map((o) => {
-      const box = { name: o.name, x: o.x ?? null, y: o.y ?? null, ...toBoxSpec(o.text, o.box ?? null) };
-      return { box, error: refusal(box) };
-    });
-    const refused = boxes.flatMap(({ box, error }) => error === null ? [] : [{ name: box.name, error }]);
-    const allowed = boxes.flatMap(({ box, error }) => error === null ? [box] : []);
+    const boxes = objects.map((o) => ({
+      name: o.name,
+      x: o.x ?? null,
+      y: o.y ?? null,
+      ...toBoxSpec(o.text, o.box ?? null)
+    }));
+    const errors = await refusals(BRIDGE_INFO, boxes, SCRIPTS_ALLOWED);
+    const checked = boxes.map((box, i) => ({ box, error: errors[i] ?? null }));
+    const refused = checked.flatMap(({ box, error }) => error === null ? [] : [{ name: box.name, error }]);
+    const allowed = checked.flatMap(({ box, error }) => error === null ? [box] : []);
     const reply = allowed.length || connections.length ? await createFragment(allowed, connections) : NOTHING_BUILT;
     if (!reply.ok)
       return fail(reply.error, null);
@@ -21154,7 +21411,7 @@ function registerEditingTools(server) {
     const spec = toBoxSpec(text, box);
     if (spec.box === "object" && spec.atoms.length === 0)
       return fail("empty text", null);
-    const refused = refusal(spec);
+    const [refused = null] = await refusals(BRIDGE_INFO, [spec], SCRIPTS_ALLOWED);
     if (refused !== null)
       return fail(refused, null);
     return mutate("create_object", { ...spec, x, y, varname });
@@ -21187,100 +21444,8 @@ function registerEditingTools(server) {
 }
 
 // src/server/tools/files.ts
-import { extname as extname2, isAbsolute as isAbsolute2 } from "node:path";
+import { extname as extname3, isAbsolute as isAbsolute3 } from "node:path";
 import { setTimeout as sleep3 } from "node:timers/promises";
-
-// src/server/project-files.ts
-import { readdirSync as readdirSync3, readFileSync as readFileSync5, realpathSync, statSync } from "node:fs";
-import { dirname as dirname3, extname, isAbsolute, join as join5, relative } from "node:path";
-var VOLUMES = "/Volumes";
-function stat(path) {
-  try {
-    return statSync(path);
-  } catch {
-    return null;
-  }
-}
-var isFile = (path) => stat(path)?.isFile() ?? false;
-var modifiedAt = (path) => stat(path)?.mtimeMs ?? null;
-function sameFile(a, b) {
-  const [one, other] = [stat(a), stat(b)];
-  return !!one && !!other && one.dev === other.dev && one.ino === other.ino;
-}
-var isInMaxApp = (path) => path.includes("/Max.app/Contents/");
-function isBootVolume(volume, volumes) {
-  try {
-    return realpathSync(join5(volumes, volume)) === "/";
-  } catch {
-    return false;
-  }
-}
-function posixPath(path, volumes) {
-  const [, volume, rest] = /^([^/:]+):(\/.*)$/.exec(path) ?? [];
-  if (!volume || !rest)
-    return path;
-  return isBootVolume(volume, volumes) ? rest : join5(volumes, volume, rest);
-}
-function maxPath(path, volumes) {
-  const [volume, ...rest] = relative(volumes, path).split("/");
-  if (volume && volume !== ".." && !isBootVolume(volume, volumes))
-    return `${volume}:/${rest.join("/")}`;
-  const boot = namesIn(volumes).find((name) => isBootVolume(name, volumes));
-  return boot ? `${boot}:${path}` : path;
-}
-function namesIn(folder) {
-  try {
-    return readdirSync3(folder).sort();
-  } catch {
-    return [];
-  }
-}
-function findProject(file) {
-  let folder = dirname3(file);
-  while (true) {
-    const project = namesIn(folder).find((name) => name.endsWith(".maxproj"));
-    if (project)
-      return join5(folder, project);
-    const parent = dirname3(folder);
-    if (parent === folder)
-      return null;
-    folder = parent;
-  }
-}
-function projectContents(project) {
-  try {
-    const { contents = {} } = JSON.parse(readFileSync5(project, "utf-8"));
-    return Object.entries(contents).flatMap(([group, files]) => Object.entries(files).map(([name, { singleton }]) => ({
-      name,
-      path: join5(dirname3(project), singleton?.projectrelativepath ?? group, name)
-    })));
-  } catch {
-    return [];
-  }
-}
-function fileNames({ object, file }) {
-  return object === "node.script" || extname(file) ? [file] : [file, `${file}.js`];
-}
-function locateScripts(files, volumes) {
-  const patch = files.patch.path === null ? null : posixPath(files.patch.path, volumes);
-  const project = patch === null ? null : findProject(patch);
-  const listed = project === null ? [] : projectContents(project);
-  const locate = (script) => {
-    const patcher = script.patcher === null ? null : posixPath(script.patcher, volumes);
-    const folders = [patch, patcher].flatMap((path) => path === null ? [] : [dirname3(path)]);
-    const names = fileNames(script).map((name) => posixPath(name, volumes));
-    const candidates = [
-      ...names.filter(isAbsolute),
-      ...folders.flatMap((folder) => names.filter((name) => !isAbsolute(name)).map((name) => join5(folder, name))),
-      ...listed.filter(({ name }) => names.includes(name)).map(({ path }) => path),
-      ...script.found === null ? [] : [posixPath(script.found, volumes)]
-    ];
-    return candidates.find(isFile) ?? null;
-  };
-  return { project, scripts: files.scripts.map((script) => ({ ...script, path: locate(script) })) };
-}
-
-// src/server/tools/files.ts
 var WINDOW_CHANGE = { forMs: 1e4, everyMs: 250 };
 var FILE_WRITE = { forMs: 3000, everyMs: 100 };
 var AFTER_SAVE_MS = 1500;
@@ -21345,7 +21510,7 @@ function findOpen(patches, file) {
 }
 async function openPatch(infoPath, file, wait) {
   const path = onDisk(file);
-  if (!isAbsolute2(path) || extname2(path) !== ".maxpat")
+  if (!isAbsolute3(path) || extname3(path) !== ".maxpat")
     return fail(`Not the absolute path of a .maxpat file: ${path}`, null);
   if (!isFile(path))
     return fail(`There is no file ${path}`, null);
@@ -21422,7 +21587,7 @@ async function restartProcesses(infoPath, path, scripts, wait) {
   return dead ? { ok: false, error: `${path} was stopped and started, but does not run. ${dead}` } : { ok: true, boxes };
 }
 async function restartScript(infoPath, path, wait) {
-  if (!isAbsolute2(path) || !isFile(path))
+  if (!isAbsolute3(path) || !isFile(path))
     return fail(`Not the absolute path of an existing file: ${path}`, null);
   const files = await callBridge(infoPath, "get_files", {});
   if (!files.ok)

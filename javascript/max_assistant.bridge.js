@@ -7,6 +7,9 @@
     throw Error('Dynamic require of "' + x + '" is not supported');
   });
 
+  // src/shared/bridge-contract.ts
+  var BRIDGE_VERSION = 41;
+
   // src/bridge/audio-window.ts
   var MEASURE_SECONDS = { min: 0.2, max: 5 };
   var RMS_WINDOW = 480000;
@@ -918,6 +921,8 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   function refusal(method, url, sentToken, token) {
     if (method !== "POST" || url !== "/command")
       return { status: 404, error: "not found" };
+    if (!token)
+      return { status: 403, error: "no .bridge-token in the package folder: the MCP server makes it" };
     if (sentToken !== token)
       return { status: 403, error: "bad token" };
     return null;
@@ -939,17 +944,19 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   var FIRST_PORT = 7474;
   var PORT_ATTEMPTS = 20;
   var ownServer = null;
-  function makeToken() {
-    let t = "";
-    for (let i = 0;i < 4; i++)
-      t += Math.floor(Math.random() * 4294967295).toString(16).padStart(8, "0");
-    return t;
-  }
   function projectRoot() {
     const f = new File("max_assistant.bridge.js", "read");
     const folder = f.foldername;
     f.close();
     return folder.replace(/\/+$/, "").replace(/\/[^/]+$/, "");
+  }
+  function readToken() {
+    const f = new File(`${projectRoot()}/.bridge-token`, "read");
+    if (!f.isopen)
+      return null;
+    const token = f.readstring(64);
+    f.close();
+    return token;
   }
   function writeBridgeInfo(info) {
     const path = `${projectRoot()}/.bridge.json`;
@@ -968,12 +975,12 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   function messageOf(e) {
     return e instanceof Error && e.message || String(e);
   }
-  function handleHttp(req, res, token) {
+  function handleHttp(req, res) {
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    const refused = refusal(req.method, req.url, req.headers["x-bridge-token"], token);
+    const refused = refusal(req.method, req.url, req.headers["x-bridge-token"], readToken());
     if (refused) {
       send(refused.status, { ok: false, error: refused.error });
       return;
@@ -987,8 +994,7 @@ ${e instanceof Error ? e.stack ?? "" : ""}
     });
   }
   function listenHttp(http, port, attemptsLeft) {
-    const token = makeToken();
-    const server = http.createServer((req, res) => handleHttp(req, res, token));
+    const server = http.createServer(handleHttp);
     let settled = false;
     const retry = (why) => {
       if (settled)
@@ -1015,7 +1021,7 @@ ${e instanceof Error ? e.stack ?? "" : ""}
         settled = true;
         ownServer = server;
         shared.server = server;
-        writeBridgeInfo({ port, token });
+        writeBridgeInfo({ port, version: BRIDGE_VERSION });
       });
     } catch (e) {
       retry(String(e));
@@ -1048,11 +1054,10 @@ ${e instanceof Error ? e.stack ?? "" : ""}
   }
 
   // src/bridge/bridge.ts
-  var VERSION = "v40";
   globalThis.autowatch = 1;
   globalThis.inlets = 1;
   globalThis.outlets = 0;
-  post(`max_assistant.bridge ${VERSION} loaded
+  post(`max_assistant.bridge v${BRIDGE_VERSION} loaded
 `);
   trackFocus();
   loadbang();

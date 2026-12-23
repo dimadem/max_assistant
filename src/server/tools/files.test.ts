@@ -4,7 +4,7 @@
  * this one does after two more answers.
  */
 
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -153,7 +153,7 @@ function answer(cmd: Command): object {
 }
 
 const info = file(".bridge.json");
-const bridge = serveFakeBridge(info, (body) => {
+function reply(body: string): object | Promise<object> {
 	const cmd: Command = JSON.parse(body);
 	if (hanging) return new Promise<object>(() => {});
 	for (const event of late) if (--event.answers < 0) event.effect();
@@ -161,17 +161,21 @@ const bridge = serveFakeBridge(info, (body) => {
 	seen.push(cmd.action ? `${cmd.type} ${cmd.action}` : cmd.type);
 	if (cmd.type === "compile_script") compiled.push(cmd.path);
 	return answer(cmd);
-});
+}
+
+// A new one for each test: a tool that ran out of time can still have a request on its way.
+let bridge: ReturnType<typeof serveFakeBridge>;
 
 beforeEach(() => {
+	bridge = serveFakeBridge(info, reply);
 	max = start();
 	seen = [];
 	late = [];
 	hanging = false;
 	compiled = [];
 });
+afterEach(() => bridge.stop());
 afterAll(() => {
-	bridge.stop();
 	rmSync(dir, { recursive: true, force: true });
 });
 
