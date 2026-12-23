@@ -15,14 +15,6 @@ import { objectResource } from "./resources.ts";
 import { REVISIONS, startServer } from "./server-process.ts";
 import { DESTROY, READ, RESTART, WRITE } from "./tools/tool.ts";
 
-// Every tool, in the order clients list them: its hints, and its arguments, those that may be left out with a "?".
-const EDITING: [string, object, string][] = [
-	["create_patch_fragment", WRITE, "objects connections?"],
-	["create_object", WRITE, "text box? x y varname?"],
-	["connect_objects", WRITE, "from outlet to inlet"],
-	["disconnect_objects", DESTROY, "from outlet to inlet"],
-	["delete_object", DESTROY, "id"],
-];
 const TOOLS: [string, object, string][] = [
 	["get_patch_context", READ, ""],
 	["get_object_connections", READ, "id"],
@@ -43,7 +35,10 @@ const TOOLS: [string, object, string][] = [
 	["get_object_help", READ, "name tab?"],
 	["search_guide", READ, "query limit?"],
 	["read_guide", READ, "path focus?"],
-	...EDITING,
+	["create_objects", WRITE, "objects? connections?"],
+	["connect_objects", WRITE, "from outlet to inlet"],
+	["disconnect_objects", DESTROY, "from outlet to inlet"],
+	["delete_object", DESTROY, "id"],
 ];
 
 interface Tool {
@@ -83,7 +78,7 @@ describe.each(servers)("protocol $revision", ({ server }) => {
 			expect(inputSchema.type).toBe("object");
 		}
 		const open = tools.filter(({ inputSchema }) => inputSchema.additionalProperties !== false);
-		expect(open.filter(({ name }) => !EDITING.some(([editing]) => editing === name))).toEqual([]);
+		expect(open).toEqual([]);
 	});
 
 	test("an argument a tool does not have is an error", async () => {
