@@ -62,4 +62,4 @@ dialog. Then read the patch before you repeat an edit, or it may be there twice.
 
 The server did not start: have the user run `/mcp` to see its status, and check that
 `node --version` is 22.13 or later. Without Node on `PATH` the server can run under the one inside
-Max: the README of the repository has the command (Usage > Claude Code > By hand).
+Max: the README in the package has the command (Connect your agent > Claude Code, "By hand").

@@ -14,7 +14,7 @@
 		"noEmit": true,
 
 		// Strictness — everything on. No optional properties in our own types:
-		// absent values are `null`, never `undefined` (see README, "Conventions").
+		// absent values are `null`, never `undefined` (see CONTRIBUTING.md, "Conventions").
 		"strict": true,
 		"exactOptionalPropertyTypes": true,
 		"noUncheckedIndexedAccess": true,
