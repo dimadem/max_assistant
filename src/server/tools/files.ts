@@ -11,14 +11,16 @@ import { extname, isAbsolute } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { BridgeCommands, BridgeFailure, ScriptRef } from "../../shared/bridge-contract.ts";
-import { BRIDGE_INFO, callBridge } from "../bridge-client.ts";
+import type { BridgeCommands, BridgeFailure, OpenPatch, ScriptRef } from "../../shared/bridge-contract.ts";
+import type { PatchIdentity } from "../../shared/patch.ts";
+import type { Bridge } from "../bridge-client.ts";
 import {
 	isFile,
 	isInMaxApp,
 	locateScripts,
 	maxPath,
 	modifiedAt,
+	patchOnDisk,
 	posixPath,
 	sameFile,
 	VOLUMES,
@@ -30,7 +32,7 @@ interface Wait {
 	forMs: number;
 	everyMs: number;
 }
-const WINDOW_CHANGE: Wait = { forMs: 10_000, everyMs: 250 };
+const WINDOW_CHANGE: Wait = { forMs: 5_000, everyMs: 250 };
 const FILE_WRITE: Wait = { forMs: 3_000, everyMs: 100 };
 /** Max misses a change made to a file right after it saved it (seen at 0 s, not at 1 s), and its next save would undo it. */
 const AFTER_SAVE_MS = 1_500;
@@ -74,87 +76,89 @@ async function waitFor<Answer>(
 }
 
 /** What get_project_files answers: POSIX paths, without the files that come with Max. */
-export function projectReport(files: BridgeCommands["get_files"]["result"], volumes: string) {
-	const posix = (path: string | null) => (path === null ? null : posixPath(path, volumes));
-	const { project, scripts } = locateScripts(files, volumes);
+export function projectReport(files: BridgeCommands["get_files"]["result"]) {
+	const { project, scripts } = locateScripts(files, VOLUMES);
 	return {
-		patch: { ...files.patch, path: posix(files.patch.path) },
+		patch: patchOnDisk(files.patch),
 		project,
 		abstractions: files.patchers
-			.map(({ path, unsaved }) => ({ path: posixPath(path, volumes), unsaved }))
+			.map(({ path, unsaved }) => ({ path: onDisk(path), unsaved }))
 			.filter(({ path }) => !isInMaxApp(path)),
 		scripts: scripts
 			.filter(({ path }) => path === null || !isInMaxApp(path))
-			.map(({ object, file, path, patcher, running }) => ({ object, file, path, patcher: posix(patcher), running })),
+			.map(({ object, file, path, patcher, running }) => ({
+				object,
+				file,
+				path,
+				patcher: patcher === null ? null : onDisk(patcher),
+				running,
+			})),
 	};
 }
 
-async function getProjectFiles(infoPath: string): Promise<CallToolResult> {
-	const files = await callBridge(infoPath, "get_files", {});
-	return files.ok ? json(projectReport(files, VOLUMES)) : fail(files.error, null);
+async function getProjectFiles(bridge: Bridge): Promise<CallToolResult> {
+	const files = await bridge.call("get_files", {});
+	return files.ok ? json(projectReport(files)) : fail(files.error, null);
 }
 
-type Chosen = { ok: true; title: string; path: string } | BridgeFailure;
+type Chosen = { ok: true; patch: PatchIdentity } | BridgeFailure;
 
-// `path` as the bridge has it.
-async function choose(infoPath: string, path: string): Promise<Chosen> {
-	const reply = await callBridge(infoPath, "select_patch", { title: null, path });
-	if (!reply.ok) return reply;
-	const chosen = reply.patches.find((patch) => patch.path === path);
-	return { ok: true, title: chosen?.title ?? "", path: onDisk(path) };
+async function choose(bridge: Bridge, { title, path }: PatchIdentity): Promise<Chosen> {
+	const reply = await bridge.call("select_patch", { title: null, path });
+	return reply.ok ? { ok: true, patch: patchOnDisk({ title, path }) } : reply;
 }
 
-// Opens a file that is not open yet, and locks edits to it.
-async function openAndChoose(infoPath: string, path: string, wait: Wait): Promise<Chosen> {
+const findOpen = (patches: OpenPatch[], file: string): OpenPatch | null =>
+	patches.find(({ path }) => path !== null && sameFile(onDisk(path), file)) ?? null;
+
+// Opens a file that is not open yet, `path` as the bridge has it, and locks edits to it.
+async function openAndChoose(bridge: Bridge, path: string, wait: Wait): Promise<Chosen> {
 	const file = onDisk(path);
-	const asked = await callBridge(infoPath, "open_patch", { path });
-	if (!asked.ok) return asked;
-	const listed = await waitFor(
-		wait,
-		() => callBridge(infoPath, "list_patches", {}),
-		(reply) => reply.ok && findOpen(reply.patches, file) !== null,
-	);
+	const opening = await bridge.call("open_patch", { path });
+	if (!opening.ok) return opening;
+	// When Max was asked before, the wait is over already.
+	const listed = opening.asked
+		? await waitFor(
+				wait,
+				() => bridge.call("list_patches", {}),
+				(reply) => reply.ok && findOpen(reply.patches, file) !== null,
+			)
+		: null;
 	const open = listed?.ok ? findOpen(listed.patches, file) : null;
-	if (open !== null) return choose(infoPath, open);
+	if (open !== null) return choose(bridge, open);
 	return {
 		ok: false,
-		error: `Max was asked to open ${file}, but its window was not seen in ${wait.forMs / 1000} s. Often it is open, in front of the bridge's window, where it can't be seen while Max is in the background: ask the user to click Max, then check list_patches. Else see get_console. Edits are locked to this patch: until it is seen, commands are refused.`,
+		error: `Max was asked to open ${file}, but its window is not seen yet. Most likely the patch is open, and Max shows it when the user is back at Max: ask the user to go there, then check list_patches. Do not repeat open_patch. Edits are locked to this patch, and refused until it is seen. If Max could not open the file, get_console says why.`,
 	};
 }
 
-function findOpen(patches: BridgeCommands["list_patches"]["result"]["patches"], file: string): string | null {
-	return (
-		patches.flatMap(({ path }) => (path === null ? [] : [path])).find((path) => sameFile(onDisk(path), file)) ?? null
-	);
-}
-
-export async function openPatch(infoPath: string, file: string, wait: Wait): Promise<CallToolResult> {
+export async function openPatch(bridge: Bridge, file: string, wait: Wait): Promise<CallToolResult> {
 	const path = onDisk(file); // the bridge names a patch as Max does
 	if (!isAbsolute(path) || extname(path) !== ".maxpat")
 		return fail(`Not the absolute path of a .maxpat file: ${path}`, null);
 	if (!isFile(path)) return fail(`There is no file ${path}`, null);
-	const listed = await callBridge(infoPath, "list_patches", {});
+	const listed = await bridge.call("list_patches", {});
 	if (!listed.ok) return fail(listed.error, null);
 	const open = findOpen(listed.patches, path);
-	const chosen =
-		open === null ? await openAndChoose(infoPath, maxPath(path, VOLUMES), wait) : await choose(infoPath, open);
+	const chosen = open === null ? await openAndChoose(bridge, maxPath(path, VOLUMES), wait) : await choose(bridge, open);
 	if (!chosen.ok) return fail(chosen.error, null);
-	return json({ patch: { title: chosen.title, path: chosen.path }, already_open: open !== null });
+	return json({ patch: chosen.patch, already_open: open !== null });
 }
 
-export async function savePatch(infoPath: string, wait: Wait, afterSaveMs: number): Promise<CallToolResult> {
-	const files = await callBridge(infoPath, "get_files", {});
+export async function savePatch(bridge: Bridge, wait: Wait, afterSaveMs: number): Promise<CallToolResult> {
+	const files = await bridge.call("get_files", {});
 	if (!files.ok) return fail(files.error, null);
 	const before = files.patch.path === null ? null : modifiedAt(onDisk(files.patch.path));
-	const saved = await callBridge(infoPath, "save_patch", {});
+	const saved = await bridge.call("save_patch", {});
 	if (!saved.ok) return fail(saved.error, null);
-	const path = onDisk(saved.path);
-	if (saved.path !== files.patch.path)
+	const patch = patchOnDisk(saved.patch);
+	const { path } = patch;
+	if (saved.patch.path !== files.patch.path)
 		return fail(
 			`The user went to another patch meanwhile, and save_patch went to that one: ${path}. Lock the patch you mean with select_patch and save again.`,
 			null,
 		);
-	if (!saved.asked) return json({ path, saved: false });
+	if (!saved.asked) return json({ patch, saved: false });
 	const written = await waitFor(
 		wait,
 		async () => modifiedAt(path),
@@ -162,7 +166,7 @@ export async function savePatch(infoPath: string, wait: Wait, afterSaveMs: numbe
 	);
 	if (written !== null) {
 		await sleep(afterSaveMs);
-		return json({ path, saved: true });
+		return json({ patch, saved: true });
 	}
 	return fail(
 		`Max was asked to save ${path}, but the file did not change in ${wait.forMs / 1000} s: take the edits as unsaved. Max may be showing a dialog, or the file may be write-protected: see get_console and ask the user to look at Max.`,
@@ -170,28 +174,28 @@ export async function savePatch(infoPath: string, wait: Wait, afterSaveMs: numbe
 	);
 }
 
-export async function reloadPatch(infoPath: string, wait: Wait): Promise<CallToolResult> {
-	const files = await callBridge(infoPath, "get_files", {});
+export async function reloadPatch(bridge: Bridge, wait: Wait): Promise<CallToolResult> {
+	const files = await bridge.call("get_files", {});
 	if (!files.ok) return fail(files.error, null);
 	const before = files.patch.path;
 	if (before !== null && !isFile(onDisk(before)))
 		return fail(`${onDisk(before)} is not on disk any more: the patch would close and could not open again.`, null);
-	const closed = await callBridge(infoPath, "close_patch", {});
+	const closed = await bridge.call("close_patch", {});
 	if (!closed.ok) return fail(closed.error, null);
-	const path = onDisk(closed.path);
+	const { path } = patchOnDisk(closed.patch);
 	const gone = await waitFor(
 		wait,
-		() => callBridge(infoPath, "list_patches", {}),
-		(reply) => reply.ok && !reply.patches.some((patch) => patch.path === closed.path),
+		() => bridge.call("list_patches", {}),
+		(reply) => reply.ok && !reply.patches.some((patch) => patch.path === closed.patch.path),
 	);
 	if (gone === null)
 		return fail(
 			`Max was asked to close ${path}, but it was still open after ${wait.forMs / 1000} s, so it was not opened again. Max may be showing a dialog: ask the user to look. Then check list_patches; open_patch opens the file, or chooses it when it is open.`,
 			null,
 		);
-	const chosen = await openAndChoose(infoPath, closed.path, wait);
-	if (!chosen.ok) return fail(`The patch was closed, and was not seen open again: ${path}. ${chosen.error}`, null);
-	return json({ patch: { title: chosen.title, path: chosen.path } });
+	const chosen = await openAndChoose(bridge, closed.patch.path, wait);
+	if (!chosen.ok) return fail(`The patch ${path} was closed. ${chosen.error}`, null);
+	return json({ patch: chosen.patch });
 }
 
 const SEE_STDERR =
@@ -199,12 +203,12 @@ const SEE_STDERR =
 
 // The node.script boxes of `scripts`, which all run `path`. The bridge sends `stop` whatever `running` says.
 async function restartProcesses(
-	infoPath: string,
+	bridge: Bridge,
 	path: string,
 	scripts: ScriptRef[],
 	wait: ProcessWait,
 ): Promise<{ ok: true; boxes: number } | BridgeFailure> {
-	const stopped = await callBridge(infoPath, "control_script", { scripts, action: "stop" });
+	const stopped = await bridge.call("control_script", { scripts, action: "stop" });
 	if (!stopped.ok) return stopped;
 	const { boxes } = stopped;
 	if (boxes === 0) return { ok: false, error: TARGET_CHANGED };
@@ -212,7 +216,7 @@ async function restartProcesses(
 	const problem = async (limit: Wait, running: number, late: string): Promise<string | null> => {
 		const state = await waitFor(
 			limit,
-			() => callBridge(infoPath, "get_running", { scripts }),
+			() => bridge.call("get_script_state", { scripts }),
 			(state) => !state.ok || (state.boxes === boxes && state.running === running),
 		);
 		if (state === null) return late;
@@ -221,7 +225,7 @@ async function restartProcesses(
 	const seconds = `${wait.change.forMs / 1000} s`;
 	const alive = await problem(wait.change, 0, `Max did not report it stopped in ${seconds}.`);
 	if (alive) return { ok: false, error: `${path} was told to stop, and was not started again. ${alive}` };
-	const started = await callBridge(infoPath, "control_script", { scripts, action: "start" });
+	const started = await bridge.call("control_script", { scripts, action: "start" });
 	if (!started.ok) return { ok: false, error: `${path} was stopped, and was not started again. ${started.error}` };
 	const dead =
 		(await problem(wait.change, boxes, `Max did not report it running in ${seconds}. ${SEE_STDERR}`)) ??
@@ -231,9 +235,9 @@ async function restartProcesses(
 		: { ok: true, boxes };
 }
 
-export async function restartScript(infoPath: string, path: string, wait: ProcessWait): Promise<CallToolResult> {
+export async function restartScript(bridge: Bridge, path: string, wait: ProcessWait): Promise<CallToolResult> {
 	if (!isAbsolute(path) || !isFile(path)) return fail(`Not the absolute path of an existing file: ${path}`, null);
-	const files = await callBridge(infoPath, "get_files", {});
+	const files = await bridge.call("get_files", {});
 	if (!files.ok) return fail(files.error, null);
 	const used = locateScripts(files, VOLUMES).scripts.filter(
 		(script) => script.path !== null && sameFile(script.path, path),
@@ -247,13 +251,13 @@ export async function restartScript(infoPath: string, path: string, wait: Proces
 	let boxes = 0;
 	let running: boolean | null = null;
 	if (used.some(({ object }) => object !== "node.script")) {
-		const compiled = await callBridge(infoPath, "compile_script", { scripts, path });
+		const compiled = await bridge.call("compile_script", { scripts, path });
 		if (!compiled.ok) return fail(compiled.error, null);
 		if (compiled.boxes === 0) return fail(TARGET_CHANGED, null);
 		boxes += compiled.boxes;
 	}
 	if (used.some(({ object }) => object === "node.script")) {
-		const restarted = await restartProcesses(infoPath, path, scripts, wait);
+		const restarted = await restartProcesses(bridge, path, scripts, wait);
 		if (!restarted.ok) return fail(restarted.error, null);
 		boxes += restarted.boxes;
 		running = true;
@@ -261,7 +265,7 @@ export async function restartScript(infoPath: string, path: string, wait: Proces
 	return json({ path, boxes, running });
 }
 
-export function registerFileTools(server: McpServer): void {
+export function registerFileTools(server: McpServer, bridge: Bridge): void {
 	server.registerTool(
 		"get_project_files",
 		{
@@ -271,7 +275,7 @@ export function registerFileTools(server: McpServer): void {
 			inputSchema: z.strictObject({}),
 			annotations: READ,
 		},
-		async () => getProjectFiles(BRIDGE_INFO),
+		async () => getProjectFiles(bridge),
 	);
 
 	server.registerTool(
@@ -279,11 +283,11 @@ export function registerFileTools(server: McpServer): void {
 		{
 			title: "Open patch",
 			description:
-				"Open a .maxpat file in Max and lock edits to it, as select_patch does; a patch that is open already is only chosen. Opening starts the patch — loadbang, node.script with autostart, sound if audio is on: tell the user first. Until its window is seen, edits are refused rather than go to another patch.",
+				"Open a .maxpat file in Max and lock edits to it, as select_patch does; a patch that is open already is only chosen. Opening starts the patch — loadbang, node.script with autostart, sound if audio is on: tell the user first. Until its window is seen, edits are refused rather than go to another patch. When it is not seen in time, the patch is most likely open all the same and shows up when the user is back at Max: do not repeat open_patch.",
 			inputSchema: z.strictObject({ path: z.string().describe("Absolute path of the .maxpat file") }),
 			annotations: WRITE,
 		},
-		async ({ path }) => openPatch(BRIDGE_INFO, path, WINDOW_CHANGE),
+		async ({ path }) => openPatch(bridge, path, WINDOW_CHANGE),
 	);
 
 	server.registerTool(
@@ -295,7 +299,7 @@ export function registerFileTools(server: McpServer): void {
 			inputSchema: z.strictObject({}),
 			annotations: DESTROY,
 		},
-		async () => savePatch(BRIDGE_INFO, FILE_WRITE, AFTER_SAVE_MS),
+		async () => savePatch(bridge, FILE_WRITE, AFTER_SAVE_MS),
 	);
 
 	server.registerTool(
@@ -307,7 +311,7 @@ export function registerFileTools(server: McpServer): void {
 			inputSchema: z.strictObject({}),
 			annotations: RESTART,
 		},
-		async () => reloadPatch(BRIDGE_INFO, WINDOW_CHANGE),
+		async () => reloadPatch(bridge, WINDOW_CHANGE),
 	);
 
 	server.registerTool(
@@ -319,6 +323,6 @@ export function registerFileTools(server: McpServer): void {
 			inputSchema: z.strictObject({ path: z.string().describe("Absolute path, from get_project_files → scripts") }),
 			annotations: RESTART,
 		},
-		async ({ path }) => restartScript(BRIDGE_INFO, path, PROCESS),
+		async ({ path }) => restartScript(bridge, path, PROCESS),
 	);
 }

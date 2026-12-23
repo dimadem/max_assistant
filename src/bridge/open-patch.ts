@@ -10,12 +10,7 @@
  *    script that did it (shared.ts holds none). Between two [v8]s it never is.
  */
 
-export interface PatchIdentity {
-	/** Window title without its "(unlocked)"… suffix */
-	title: string;
-	/** Its file, as Patcher.filepath: "" when it was never saved */
-	path: string;
-}
+import type { PatchIdentity } from "../shared/patch.ts";
 
 /** An open patch, as it was when it was read. */
 export interface Patch extends PatchIdentity {
@@ -27,7 +22,12 @@ function cleanTitle(title: string): string {
 }
 
 export function read(p: Patcher): Patch {
-	return { p, title: cleanTitle(p.wind.title || p.name), path: p.filepath ?? "" };
+	return { p, title: cleanTitle(p.wind.title || p.name), path: p.filepath || null };
+}
+
+/** The patch as the contract names it: without its Patcher. */
+export function identityOf({ title, path }: PatchIdentity): PatchIdentity {
+	return { title, path };
 }
 
 /** Whether the patch is still there. Asking a closed one prints 14 lines of errors in the Max console, each time: ask once, then forget it. */
@@ -37,5 +37,5 @@ export function isOpen(p: Patcher): boolean {
 
 /** The same patch, also when it was closed and opened again in between: then its file says so. */
 export function isSame(a: Patch, b: Patch): boolean {
-	return a.p === b.p || (a.path !== "" && a.path === b.path);
+	return a.p === b.p || (a.path !== null && a.path === b.path);
 }

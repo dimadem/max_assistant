@@ -5,11 +5,11 @@ import { BRIDGE_VERSION } from "../shared/bridge-contract.ts";
 import {
 	bridgeBox,
 	FakeBox,
-	type FakeBridge,
 	FakePatcher,
 	files,
 	PACKAGE,
 	ports,
+	type RunningBridge,
 	startBridge,
 	startMax,
 	TOKEN,
@@ -20,7 +20,7 @@ const tokenPath = `${PACKAGE}/.bridge-token`;
 const info = () => JSON.parse(files.get(infoPath) ?? "null");
 const serving = (port: number) => ({ port, version: BRIDGE_VERSION });
 /** A bridge in a patch of its own. */
-function start(): FakeBridge {
+function start(): RunningBridge {
 	const host = bridgeBox();
 	new FakePatcher("show", "HD:/show.maxpat", [host]);
 	return startBridge(host);
@@ -30,7 +30,7 @@ beforeEach(() => startMax());
 
 describe("the token", () => {
 	/** Status and error of the answer to a command the bridge does not know: 200 when it was let in. */
-	async function send(bridge: FakeBridge, token: string): Promise<{ status: number; error: string }> {
+	async function send(bridge: RunningBridge, token: string): Promise<{ status: number; error: string }> {
 		const { status, body } = await bridge.send('{"type":"nope"}', token);
 		return { status, error: JSON.parse(body).error };
 	}

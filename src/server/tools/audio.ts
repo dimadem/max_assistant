@@ -4,13 +4,12 @@
  */
 
 import { setTimeout as sleep } from "node:timers/promises";
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { AudioLevel, BridgeCommands } from "../../shared/bridge-contract.ts";
-import { BRIDGE_INFO, bareBridge, callBridge } from "../bridge-client.ts";
+import type { Bridge } from "../bridge-client.ts";
 import { fail, json, READ, WRITE } from "./tool.ts";
 
-const NO_AUDIO = bareBridge("measure audio or switch it");
 const CUT_SHORT =
 	"The measurement was cut short: audio was switched, or another client used the meters, before it was over. Measure again.";
 // Max turns audio on or off about 0.1 s after it is asked (Max 9.2): how long set_audio waits for it.
@@ -46,9 +45,7 @@ function findings(dsp: boolean, channels: ChannelReport[]): string[] {
 	];
 }
 
-/** `null` when the bridge has no meters to read from. */
-export function audioReport(result: BridgeCommands["measure_audio"]["result"]): AudioReport | null {
-	if (!result.metering) return null;
+export function audioReport(result: BridgeCommands["measure_audio"]["result"]): AudioReport {
 	const channels = result.channels.map((level, i) => ({
 		channel: i + 1,
 		peak: level.peak,
@@ -59,7 +56,34 @@ export function audioReport(result: BridgeCommands["measure_audio"]["result"]): 
 	return { dsp: result.dsp, seconds: result.seconds, channels, findings: findings(result.dsp, channels) };
 }
 
-export function registerAudioTools(server: McpServer): void {
+/** Waits so many milliseconds; a test does not. */
+type Pause = (ms: number) => Promise<unknown>;
+
+export async function measureAudio(bridge: Bridge, seconds: number, pause: Pause): Promise<CallToolResult> {
+	// The bridge answers at once: the first call starts the reading, the second reads it.
+	let reply = await bridge.call("measure_audio", { seconds });
+	if (reply.ok && reply.dsp) {
+		await pause(seconds * 1000);
+		reply = await bridge.call("measure_audio", { seconds });
+		if (reply.ok && reply.dsp && reply.seconds === 0) return fail(CUT_SHORT, null);
+	}
+	return reply.ok ? json(audioReport(reply)) : fail(reply.error, null);
+}
+
+export async function setAudio(bridge: Bridge, on: boolean, pause: Pause): Promise<CallToolResult> {
+	let state = await bridge.call("get_audio", {});
+	if (state.ok && state.dsp !== on) {
+		const asked = await bridge.call("set_audio", { on });
+		if (!asked.ok) return fail(asked.error, null);
+		for (let i = 0; i < AUDIO_SWITCH.tries && state.ok && state.dsp !== on; i++) {
+			await pause(AUDIO_SWITCH.everyMs);
+			state = await bridge.call("get_audio", {});
+		}
+	}
+	return state.ok ? json({ dsp: state.dsp }) : fail(state.error, null);
+}
+
+export function registerAudioTools(server: McpServer, bridge: Bridge): void {
 	server.registerTool(
 		"measure_audio",
 		{
@@ -69,18 +93,7 @@ export function registerAudioTools(server: McpServer): void {
 			inputSchema: z.strictObject({ seconds: z.number().min(0.2).max(5).default(1).describe("How long to measure") }),
 			annotations: READ,
 		},
-		async (p) => {
-			// The bridge answers at once: the first call starts the reading, the second reads it.
-			let reply = await callBridge(BRIDGE_INFO, "measure_audio", p);
-			if (reply.ok && reply.dsp) {
-				await sleep(p.seconds * 1000);
-				reply = await callBridge(BRIDGE_INFO, "measure_audio", p);
-				if (reply.ok && reply.dsp && reply.seconds === 0) return fail(CUT_SHORT, null);
-			}
-			if (!reply.ok) return fail(reply.error, null);
-			const report = audioReport(reply);
-			return report ? json(report) : fail(NO_AUDIO, null);
-		},
+		async ({ seconds }) => measureAudio(bridge, seconds, sleep),
 	);
 
 	server.registerTool(
@@ -92,18 +105,6 @@ export function registerAudioTools(server: McpServer): void {
 			inputSchema: z.strictObject({ on: z.boolean() }),
 			annotations: WRITE,
 		},
-		async ({ on }) => {
-			let state = await callBridge(BRIDGE_INFO, "get_audio", {});
-			if (state.ok && state.metering && state.dsp !== on) {
-				const asked = await callBridge(BRIDGE_INFO, "set_audio", { on });
-				if (!asked.ok) return fail(asked.error, null);
-				for (let i = 0; i < AUDIO_SWITCH.tries && state.ok && state.dsp !== on; i++) {
-					await sleep(AUDIO_SWITCH.everyMs);
-					state = await callBridge(BRIDGE_INFO, "get_audio", {});
-				}
-			}
-			if (!state.ok) return fail(state.error, null);
-			return state.metering ? json({ dsp: state.dsp }) : fail(NO_AUDIO, null);
-		},
+		async ({ on }) => setAudio(bridge, on, sleep),
 	);
 }

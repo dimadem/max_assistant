@@ -59,7 +59,7 @@ opening — is several commands, and the MCP server waits in between.
 - The Extras patcher in its own window (`[max_assistant.bridge standalone]`
   typed straight into a top-level patch): the most recently focused **other**
   patcher window. Click your patch, then ask the agent. When no patch was
-  chosen or focused yet, the first mutation opens a new "assistant work"
+  chosen or focused yet, the first edit opens a new "assistant work"
   patcher; its window is shown without bringing Max to the front. A patch
   that hosts a bridge — the Extras patcher, or a patch with an embedded
   bridge — is never a target: every bridge registers its host with the others.
@@ -69,7 +69,9 @@ opening — is several commands, and the MCP server waits in between.
   it is also the way to choose between two patches of the same title.
   **The target never moves to another patch by itself.** When it is closed,
   every command that needs it is refused and names it; when its file is open
-  again, work goes on. Only the user, by going to another window while nothing
+  again, work goes on. A file Max was asked to open is not asked for a second
+  time until its window was seen, or the user was back at Max: Max would open
+  a second copy. Only the user, by going to another window while nothing
   is locked, or the agent, with `select_patch` or `open_patch`, changes it.
   With Max in front the bridge sees all windows. In the background
   `max.frontpatcher` is null, and Max's window list can only be walked from a
@@ -89,7 +91,8 @@ opening — is several commands, and the MCP server waits in between.
 Inside the target the agent works on one level at a time: the patch itself,
 or a subpatcher it entered with `open_subpatcher` (left with
 `close_subpatcher`). Every snapshot, and the answer to every edit, says where
-that is: `patch`, and `path`, the subpatcher names from the top. Only
+that is: `patch`, `{title, path}` with its file on disk (`null`: never saved),
+and `level`, the subpatcher names from the top. Only
 `[p name]` boxes can be entered (`subpatcher: true`): an abstraction or a
 bpatcher loads a file, and editing one instance would silently differ from the
 file. The location starts at the
@@ -362,25 +365,28 @@ version of `package-info.json` is refused.
 
 ```
 src/                    by where the code runs
-  shared/               not tied to one program
+  shared/               what the bridge and the server have in common
     bridge-contract.ts  MCP ↔ [v8 max_assistant.bridge.js] command contract (params + results)
-    patch.ts            PatchContext (boxes, connections by id), .maxpat → PatchContext
-    package-root.ts     the package folder: nearest ancestor with package-info.json
+    patch.ts            the shape of a patch: boxes, connections by id, which patch and level
   server/               the MCP server (Node/Bun, stdio)
-    mcp-server.ts       entry: creates the server, registers the groups below
+    mcp-server.ts       entry: finds the bridge file, serves over stdio
+    create-server.ts    the server: registers the groups below, over one bridge
     instructions.ts     the server `instructions`: rules for using the tools
     resources.ts        max://patch/current, max://object/{name}
     prompts.ts          build_patch, explain_patch, debug_patch
-    bridge-client.ts    calls the bridge (.bridge.json), if it is of the same version; time limit, errors
+    bridge-client.ts    `Bridge`: calls it (.bridge.json), if it is of the same version; time limit, errors
     bridge-token.ts     the token: makes .bridge-token, or reads it
-    fake-bridge.ts      test-only: the bridge endpoint with canned answers, for the tests
-    server-process.ts   test-only: the server as a process, a client of either protocol revision
+    fake-bridge.ts      test-only: a bridge without Max, its answers typed by the contract
+    test-client.ts      test-only: a client of either protocol revision, of a server in the test or in a process
+    package-root.ts     the package folder: nearest ancestor with package-info.json
     patch-view.ts       the patch as the model sees it; warnings: feedback loops, jbogus objects
     max-paths.ts        where Max is on macOS and Windows, Max paths ↔ system paths
     project-files.ts    the .maxproj around a patch, the file a script box runs
-    project-scripts.ts  MAX_ALLOW_SCRIPTS: which node.script and v8 boxes may be created
+    code-objects.ts     objects that run code: refused, or by MAX_ALLOW_SCRIPTS those with a project's script
+    port-hints.ts       the documented ports of two objects whose cord Max refused
     max-docs.ts         Max's documentation on disk; name of an object → its page, its help patch
     object-index.ts     reads *.maxref.xml: search index, compact page
+    maxpat.ts           the .maxpat format → boxes and connections
     help-patch.ts       the tabs of a *.maxhelp
     guide.ts            User Guide search/read (node:sqlite, FTS4)
     tools/              the tools, one module per group
@@ -389,8 +395,7 @@ src/                    by where the code runs
       navigation.ts     list_patches, select_patch, open / close_subpatcher
       files.ts          get_project_files, open / save / reload_patch, restart_script
       docs.ts           search_objects, get_object_docs / _help, search_guide, read_guide
-      editing.ts        create / connect / disconnect / delete: box specs, refused objects
-                        (they run code), answers, port hints
+      editing.ts        create / connect / disconnect / delete: box specs, answers
       console.ts        get_console: bridge console log → tool answer
       audio.ts          measure_audio (meter readings → dBFS, findings), set_audio
   bridge/               the script in Max's [v8] (own tsconfig.json: no DOM, no Node)
@@ -401,19 +406,19 @@ src/                    by where the code runs
     request.ts          HTTP request check, command JSON → type + params
     http.ts             HTTP transport: server, .bridge.json, reading .bridge-token
     host.ts             where the [v8] sits: embedded / standalone, the hosting box, the bridge hosts
-    entry.ts            reading a patch, when two are the same (===), whether one is still open
+    open-patch.ts       reading a patch, when two are the same (===), whether one is still open
     shared.ts           the Global all bridges share: data, no patcher and no box
     target.ts           the patch to edit: focus tracking, lock, the patch the bridge opens, closing
     location.ts         the level inside the target (subpatchers)
     ids.ts              stable `obj-<n>` ids
     box.ts              what a box looked like, to find it in a file read again; its rectangle
     snapshot.ts         live patch → PatchContext, id → object
-    mutations.ts        create / connect / disconnect / delete
+    editing.ts          create / connect / disconnect / delete
     layout.ts           where new boxes go
     navigation.ts       get_context, list_patches, select_patch, open / close_subpatcher
     contents.ts         the patcher files and script boxes of a patch, what is unsaved
     files.ts            get_files, open / save / close_patch
-    scripts.ts          get_running, control_script, compile_script
+    scripts.ts          get_script_state, control_script, compile_script
     taps.ts             the objects the abstraction wires to the [v8]
     console.ts          Max console: the `console_line` messages, get_console
     console-log.ts      the console log: numbering, errors, cursor
@@ -468,14 +473,14 @@ repeats it.
 
 | Tool | Hints | Purpose |
 | ---- | ----- | ------- |
-| `get_patch_context` | read-only | live patch: `patch`, `path` (subpatchers entered), objects (id, maxclass, text, rect [x,y,w,h], inlets, outlets, `subpatcher: true` for a `[p name]` box), connections `{from, outlet, to, inlet}` by id, warnings |
+| `get_patch_context` | read-only | live patch: `patch {title, path}`, `level` (subpatchers entered), objects (id, maxclass, text, rect [x,y,w,h], inlets, outlets, `subpatcher: true` for a `[p name]` box), connections `{from, outlet, to, inlet}` by id, warnings |
 | `list_patches` | read-only | open patches `{title, path, target}`; `path` is the file (`null`: never saved), `target` marks the one being edited |
-| `select_patch(title)` | write | lock edits to the patch with this title; `null` follows the focused window again |
+| `select_patch(title)` | write | lock edits to the patch with this title; `null` follows the focused window again. The level becomes the top one |
 | `open_subpatcher(id)` / `close_subpatcher` | write | go into a `[p name]` box / up one level; answers with that level |
 | `get_project_files` | read-only | `patch {title, path, unsaved}`, `project` (the `.maxproj` or `null`), `abstractions [{path, unsaved}]`, `scripts [{object, file, path, patcher, running}]`: files on disk, see [Files](#files) |
-| `open_patch(path)` | write | open a `.maxpat` in Max and lock edits to it (`already_open`: only chosen). Starts the patch |
-| `save_patch` | destructive | overwrite the patch's file with what Max has. Answers `{path, saved}`: `true` once the file has changed, `false` when Max had no unsaved edits and the file was left alone |
-| `reload_patch` | destructive, not idempotent | close the patch and open it from its file, to start all of it anew; refused while anything in it is `unsaved` |
+| `open_patch(path)` | write | open a `.maxpat` in Max and lock edits to it. Answers `{patch, already_open}`, `true` when it was only chosen. Starts the patch |
+| `save_patch` | destructive | overwrite the patch's file with what Max has. Answers `{patch, saved}`: `true` once the file has changed, `false` when Max had no unsaved edits and the file was left alone |
+| `reload_patch` | destructive, not idempotent | close the patch and open it from its file, to start all of it anew; refused while anything in it is `unsaved`. Answers `{patch}` |
 | `restart_script(path)` | destructive, not idempotent | node.script: stop and start its process; js, v8, jsui, v8ui: read the file and compile. Answers `{path, boxes, running}` |
 | `get_object_connections(id)` | read-only | inputs/outputs of one object |
 | `get_console(after?, errors_only?, limit?)` | read-only | the last `limit` (50) Max console lines `{seq, kind: error \| message, source, text}`, `skipped` (how many older ones were left out) and `next`, the cursor to pass as `after`. Nothing a `[v8]` prints |
@@ -485,7 +490,7 @@ repeats it.
 | `get_object_docs(name, item?)` | read-only | compact reference (inlets, outlets, args, messages, attributes as one-liners, ~10× smaller than the XML); `item` → full text of one message/attribute (e.g. `filtergraph~` `mode` list) |
 | `get_object_help(name, tab?)` | read-only | one tab of the help patch as objects + connections, its name in `tab`, all of them in `tabs`; without `tab` the first one with patchcords |
 | `search_guide(query, limit?)` / `read_guide(path, focus?)` | read-only | Max User Guide (FTS4); the search answers `{results: [{path, title, description, snippet}]}`, like `search_objects` |
-| `create_objects(objects?, connections?)` | write | boxes `{text, box?, name?, x?, y?}` + cords; `box`: object / message / comment; without `x`/`y` auto-layout. Answers `objects [{name, id}]`, `connected` and, as every edit does, the `patch` and `path` it went to. Items that fail don't stop the rest: `failed: { objects: [{name, error}], connections: [{from, outlet, to, inlet, error}] }` |
+| `create_objects(objects?, connections?)` | write | boxes `{text, box?, name?, x?, y?}` + cords; `box`: object / message / comment; without `x`/`y` auto-layout. Answers `objects [{name, id}]`, `connected` and, as every edit does, the `patch` and `level` it went to. Items that fail don't stop the rest: `failed: { objects: [{name, error}], connections: [{from, outlet, to, inlet, error}] }` |
 | `connect_objects(from, outlet, to, inlet)` | write | add a patchcord (same shape as `connections`) |
 | `disconnect_objects` | destructive | remove a patchcord |
 | `delete_object` | destructive | remove a box |
@@ -550,6 +555,12 @@ out.
   it does for a v8 with `autowatch = 1`, not for js and jsui. `@watch 0` does
   not prevent it; `"textfile": {"autowatch": 0}` in the box of a node.script, in
   the `.maxpat`, does.
+- **`open_patch` waits 5 s for the window**, and so does `reload_patch`. With
+  the screen locked Max shows a new window only when the next one opens, and in
+  the background the bridge does not see one in front of all it knows. The error
+  then says that the patch is most likely open and shows up when the user is
+  back at Max, and that `open_patch` is not to be repeated. If it is, the bridge
+  does not ask Max again: it would open a second copy.
 - **`save_patch` overwrites**, but only when `unsaved` is true for the patch
   itself: otherwise the file is not touched. It saves the patch, not the
   abstractions inside it, and not a patch that never had a file: Max would open
@@ -648,15 +659,14 @@ Limits:
 
 The model acts on text it did not write (a patch, the console, a guide page),
 so the MCP server refuses to create object boxes that run arbitrary code
-inside Max (`src/server/tools/editing.ts`): `js`, `jsui`, `v8`, `v8ui`, `v8.codebox`,
+inside Max (`src/server/code-objects.ts`): `js`, `jsui`, `v8`, `v8ui`, `v8.codebox`,
 `jstrigger` (JavaScript), `node.script`, `node.codebox` (a Node.js process),
 `mxj`, `mxj~` (Java), `jit.gl.lua` (Lua), and `newobj`, whose `@text` can name
 any of these. `create_objects` fails that box only. The error asks the user to
 add the object by hand.
 
 **With `MAX_ALLOW_SCRIPTS`** ([Script boxes](#script-boxes)) `node.script` and
-`v8` are created too, the others are not
-(`src/server/project-scripts.ts`), when
+`v8` are created too, the others are not, when
 
 - the patch is saved, and the first argument is the plain name of a script:
   `.js`, `.mjs` or `.cjs` for node.script; `.js`, which may be left out, for v8;

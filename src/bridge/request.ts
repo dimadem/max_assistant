@@ -26,7 +26,7 @@ export function refusal(
 /**
  * Only `type` is checked. The params are taken as the contract types them: the
  * senders are compiled against the same contract, and the bridge takes their
- * word as callBridge takes the reply's.
+ * word as the server takes the reply's.
  */
 export function parseCommand(text: string): Parsed {
 	let type: unknown;

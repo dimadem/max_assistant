@@ -8,9 +8,9 @@ import {
 	ResourceNotFoundError,
 	ResourceTemplate,
 } from "@modelcontextprotocol/server";
-import { BRIDGE_INFO, callBridge } from "./bridge-client.ts";
+import type { Bridge } from "./bridge-client.ts";
 import { findPage, type MaxDocs, maxDocs, summaryOf } from "./max-docs.ts";
-import { describePatch, FULL } from "./patch-view.ts";
+import { describePatch } from "./patch-view.ts";
 
 const contents = (uri: URL, data: object): ReadResourceResult => ({
 	contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(data) }],
@@ -32,7 +32,7 @@ function decoded(name: string): string {
 	}
 }
 
-export function registerResources(server: McpServer): void {
+export function registerResources(server: McpServer, bridge: Bridge): void {
 	server.registerResource(
 		"current-patch",
 		"max://patch/current",
@@ -42,9 +42,9 @@ export function registerResources(server: McpServer): void {
 			mimeType: "application/json",
 		},
 		async (uri) => {
-			const live = await callBridge(BRIDGE_INFO, "get_context", {});
+			const live = await bridge.call("get_context", {});
 			if (!live.ok) throw new Error(live.error);
-			return contents(uri, describePatch(live.context, FULL));
+			return contents(uri, describePatch(live.context));
 		},
 	);
 

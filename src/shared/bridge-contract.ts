@@ -7,13 +7,13 @@
  * server translates (src/server/project-files.ts).
  */
 
-import type { Connection, PatchContext } from "./patch.ts";
+import type { Connection, PatchContext, PatchIdentity } from "./patch.ts";
 
 /**
  * Version of the bridge and of this contract. The bridge writes it to
  * .bridge.json; the server sends nothing to a bridge of another version.
  */
-export const BRIDGE_VERSION = 42;
+export const BRIDGE_VERSION = 43;
 
 /** What the bridge writes to .bridge.json. */
 export interface BridgeInfo {
@@ -71,14 +71,15 @@ interface Failures {
 	connections: FailedConnection[];
 }
 
-/** An open top-level patcher window the bridge could edit. */
-interface OpenPatch {
-	/** Window title, as in `PatchContext.patch` */
-	title: string;
-	/** Its file; `null` when it was never saved */
-	path: string | null;
+/** An open patch the bridge could edit. */
+export interface OpenPatch extends PatchIdentity {
 	/** Edits currently go to this one */
 	target: boolean;
+}
+
+/** A patch that has a file. */
+interface SavedPatch extends PatchIdentity {
+	path: string;
 }
 
 /** A patcher file. */
@@ -130,10 +131,10 @@ export interface BridgeCommands {
 	get_context: { params: Empty; result: { context: PatchContext; note: string | null } };
 	/**
 	 * Console lines with `seq > after`; `next` is the `after` of the following
-	 * call (the caller owns the cursor). `capturing` is false when no [console]
-	 * feeds the [v8], i.e. it is used without the max_assistant.bridge abstraction.
+	 * call (the caller owns the cursor). Refused when no [console] feeds the
+	 * [v8], i.e. it is used without the max_assistant.bridge abstraction.
 	 */
-	get_console: { params: { after: number }; result: { entries: ConsoleEntry[]; next: number; capturing: boolean } };
+	get_console: { params: { after: number }; result: { entries: ConsoleEntry[]; next: number } };
 	/**
 	 * Reads the meters on channels 1 and 2 of the audio driver's output and
 	 * starts the next reading. The bridge cannot answer later, so a measurement
@@ -143,21 +144,20 @@ export interface BridgeCommands {
 	 * bridge keeps it within 0.2–5 s and within the 480000 samples the meter
 	 * holds). `seconds` is 0, and the levels too, when there is no such reading:
 	 * no previous call, one less than that time ago, or audio was switched in
-	 * between. `dsp` false: audio is off, nothing is read or started. `metering`
-	 * is false when no meters feed the [v8] (used without the abstraction); then
-	 * `dsp` is false too. Never turns audio on.
+	 * between. `dsp` false: audio is off, nothing is read or started. Refused when
+	 * no meters feed the [v8] (used without the abstraction). Never turns audio on.
 	 */
 	measure_audio: {
 		params: { seconds: number };
-		result: { metering: boolean; dsp: boolean; seconds: number; channels: [AudioLevel, AudioLevel] };
+		result: { dsp: boolean; seconds: number; channels: [AudioLevel, AudioLevel] };
 	};
-	/** Is Max's audio on, as [dspstate~] last reported it. `metering` as in measure_audio. */
-	get_audio: { params: Empty; result: { metering: boolean; dsp: boolean } };
+	/** Is Max's audio on, as [dspstate~] last reported it. Refused as measure_audio is. */
+	get_audio: { params: Empty; result: { dsp: boolean } };
 	/** Asks Max to turn audio on or off. Max does it about 0.1 s later: get_audio then shows the state reached. */
 	set_audio: { params: { on: boolean }; result: Nothing };
 	/** With Max in front, every patch window. In the background, those known from before that are still open, the one the bridge opened, and all behind any of these or behind the bridge's own window. */
 	list_patches: { params: Empty; result: { patches: OpenPatch[] } };
-	/** Lock edits to one open patch: the one of the file `path`, or with `path` null the one titled `title`. Both `null`: go back to following the focused window. */
+	/** Lock edits to one open patch, at its top level: the one of the file `path`, or with `path` null the one titled `title`. Both `null`: go back to following the focused window. */
 	select_patch: { params: { title: string | null; path: string | null }; result: { patches: OpenPatch[] } };
 	/**
 	 * The files of the whole target patch, whatever level the location is at:
@@ -167,32 +167,34 @@ export interface BridgeCommands {
 	get_files: {
 		params: Empty;
 		result: {
-			patch: { title: string; path: string | null; unsaved: boolean };
+			patch: PatchIdentity & { unsaved: boolean };
 			patchers: PatcherFile[];
 			scripts: ScriptBox[];
 		};
 	};
 	/**
 	 * Asks Max to open a patcher file, and locks edits to it: until its window
-	 * shows up in list_patches, commands on the target are refused.
+	 * shows up in list_patches, commands on the target are refused. `asked` is
+	 * false when Max was asked before and has not shown the window yet: asked
+	 * again, it would open a second copy.
 	 */
-	open_patch: { params: { path: string }; result: Nothing };
+	open_patch: { params: { path: string }; result: { asked: boolean } };
 	/**
-	 * Asks Max to write the target patch to its file `path`. Refused for a patch that was never saved.
+	 * Asks Max to write the target patch to its file. Refused for a patch that was never saved.
 	 * `asked` is false when it has no unsaved edits: the file, perhaps changed on disk, is left alone, and the caller has no write to wait for.
 	 */
-	save_patch: { params: Empty; result: { path: string; asked: boolean } };
+	save_patch: { params: Empty; result: { patch: SavedPatch; asked: boolean } };
 	/**
-	 * Asks Max to close the target patch, to open it again from its file `path`:
+	 * Asks Max to close the target patch, to open it again from its file:
 	 * refused when that would lose something (edits not saved in the patch or in
 	 * a file inside it, a patch without a file) or close the bridge. Once it has
 	 * closed, list_patches no longer has it. It stays the target: commands on it
 	 * are refused until it is open again or another patch is chosen.
 	 */
-	close_patch: { params: Empty; result: { path: string } };
+	close_patch: { params: Empty; result: { patch: SavedPatch } };
 	/** The node.script boxes of these scripts in the target patch, at any depth and in every instance: how many, and how many have a running process. */
-	get_running: { params: { scripts: ScriptRef[] }; result: { boxes: number; running: number } };
-	/** Tells the boxes get_running counts to stop or start their process, whatever `running` says. It does so a moment later: get_running then shows it. */
+	get_script_state: { params: { scripts: ScriptRef[] }; result: { boxes: number; running: number } };
+	/** Tells the boxes get_script_state counts to stop or start their process, whatever `running` says. It does so a moment later: get_script_state then shows it. */
 	control_script: { params: { scripts: ScriptRef[]; action: "stop" | "start" }; result: { boxes: number } };
 	/** Makes the js, v8, jsui and v8ui boxes of these scripts, found the same way, read their file again. `path` is that file on disk, as a POSIX path. */
 	compile_script: { params: { scripts: ScriptRef[]; path: string }; result: { boxes: number } };
@@ -210,7 +212,7 @@ export interface BridgeCommands {
 	delete_object: { params: { id: string }; result: Snapshot };
 }
 export type BridgeCommand = keyof BridgeCommands;
-export type BridgeMutation = "create_objects" | "connect_objects" | "disconnect_objects" | "delete_object";
+export type BridgeEdit = "create_objects" | "connect_objects" | "disconnect_objects" | "delete_object";
 
 /** The command did not run (or was refused); nothing else is sent. */
 export interface BridgeFailure {

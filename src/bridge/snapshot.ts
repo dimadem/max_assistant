@@ -6,7 +6,8 @@
 import type { Connection, PatchContext } from "../shared/patch.ts";
 import { xywh } from "./box.ts";
 import { identify } from "./ids.ts";
-import { isSubpatcher, listObjects, where } from "./location.ts";
+import { type CurrentLevel, isSubpatcher, listObjects } from "./location.ts";
+import { identityOf } from "./open-patch.ts";
 
 // `boxtext` reads back EMPTY for message boxes (Max 9.2), so the bridge
 // remembers what it wrote. By box: when Max read the patch from its file again
@@ -33,9 +34,8 @@ function boxText(obj: Maxobj): string {
 	}
 }
 
-/** `level`: what currentLevel() gave. */
-export function snapshot(level: Patcher): PatchContext {
-	const ids = identify(listObjects(level));
+export function snapshot({ patcher, patch, level }: CurrentLevel): PatchContext {
+	const ids = identify(listObjects(patcher));
 	const boxes = [...ids].map(([obj, id]) => ({
 		id,
 		maxclass: obj.maxclass,
@@ -53,12 +53,12 @@ export function snapshot(level: Patcher): PatchContext {
 			if (to) connections.push({ from, outlet: srcoutlet, to, inlet: dstinlet });
 		}
 	}
-	return { ...where(), boxes, connections };
+	return { patch: identityOf(patch), level, boxes, connections };
 }
 
 /** The objects of a level by id; the box that hosts the bridge is not among them. */
-export function objectsById(level: Patcher): Map<string, Maxobj> {
-	return new Map([...identify(listObjects(level))].map(([obj, id]) => [id, obj]));
+export function objectsById(patcher: Patcher): Map<string, Maxobj> {
+	return new Map([...identify(listObjects(patcher))].map(([obj, id]) => [id, obj]));
 }
 
 /** An `obj-<n>` id is good until the level changes or Max reads the patch from its file again. */
@@ -68,9 +68,9 @@ export function notFound(id: string): string {
 }
 
 /** A varname no box of the level has, made from `base`. Without the "-" of an `obj-<n>`, so it never looks like the id of a box that has no name. */
-export function uniqueName(level: Patcher, base: string): string {
+export function uniqueName(patcher: Patcher, base: string): string {
 	const clean = base.replace(/[^A-Za-z0-9_]/g, "_");
 	let name = clean;
-	for (let i = 2; level.getnamed(name); i++) name = `${clean}_${i}`;
+	for (let i = 2; patcher.getnamed(name); i++) name = `${clean}_${i}`;
 	return name;
 }

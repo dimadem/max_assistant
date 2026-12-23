@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { convertMaxpat, type RawMaxpat } from "./patch.ts";
+import { convertMaxpat, type RawMaxpat } from "./maxpat.ts";
 
 const empty = { boxes: [], lines: [] };
 const base = { patching_rect: [10, 20, 60, 22] as [number, number, number, number], numinlets: 1, numoutlets: 1 };
@@ -34,8 +34,7 @@ const raw: RawMaxpat = {
 };
 
 test("convertMaxpat marks only the embedded Max subpatcher", () => {
-	const ctx = convertMaxpat(raw);
-	expect(ctx.boxes.map((b) => [b.id, b.subpatcher])).toEqual([
+	expect(convertMaxpat(raw).boxes.map((b) => [b.id, b.subpatcher])).toEqual([
 		["obj-1", true],
 		["obj-2", false],
 		["abs", false],
@@ -43,8 +42,6 @@ test("convertMaxpat marks only the embedded Max subpatcher", () => {
 	]);
 });
 
-test("convertMaxpat: a file is a top level, with connections by varname where there is one", () => {
-	const ctx = convertMaxpat(raw);
-	expect({ patch: ctx.patch, path: ctx.path }).toEqual({ patch: "", path: [] });
-	expect(ctx.connections).toEqual([{ from: "obj-1", outlet: 0, to: "abs", inlet: 0 }]);
+test("convertMaxpat connects by varname where there is one", () => {
+	expect(convertMaxpat(raw).connections).toEqual([{ from: "obj-1", outlet: 0, to: "abs", inlet: 0 }]);
 });

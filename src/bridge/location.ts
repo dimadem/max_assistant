@@ -5,9 +5,9 @@
  */
 
 import { type BoxRecord, fits } from "./box.ts";
-import { isSame, type Patch } from "./entry.ts";
 import type { Outcome } from "./handler.ts";
 import { hostBox } from "./host.ts";
+import { isSame, type Patch } from "./open-patch.ts";
 
 /** A subpatcher box that was entered, as last seen. */
 interface Step {
@@ -19,14 +19,22 @@ interface Step {
 	name: string;
 }
 
+/** The level a command acts on. */
+export interface CurrentLevel {
+	patcher: Patcher;
+	patch: Patch;
+	/** Subpatcher names from the top of the patch down to it */
+	level: string[];
+}
+
 let location: Step[] = []; // outermost first
 let located: Patch | null = null; // the patch `location` belongs to
 
 /** The boxes of one level, without the one that hosts the bridge. */
-export function listObjects(level: Patcher): Maxobj[] {
+export function listObjects(patcher: Patcher): Maxobj[] {
 	const skip = hostBox();
 	const objs: Maxobj[] = [];
-	level.apply((obj) => {
+	patcher.apply((obj) => {
 		if (obj !== skip) objs.push(obj);
 		return true;
 	});
@@ -44,11 +52,6 @@ function subpatcherOf(obj: Maxobj): Patcher | null {
 
 export function isSubpatcher(obj: Maxobj): boolean {
 	return subpatcherOf(obj) !== null;
-}
-
-/** Where a snapshot is taken: the patch the location belongs to, and the subpatcher names from its top. */
-export function where(): { patch: string; path: string[] } {
-	return { patch: located?.title ?? "", path: location.map((step) => step.name) };
 }
 
 export function toTopLevel(): void {
@@ -71,26 +74,26 @@ function findStep(step: Step, boxes: Maxobj[]): Maxobj | null {
 }
 
 function follow(target: Patcher): Patcher | null {
-	let level = target;
+	let patcher = target;
 	const steps: Step[] = [];
 	for (const step of location) {
-		const boxes = listObjects(level);
+		const boxes = listObjects(patcher);
 		const box = findStep(step, boxes);
 		const inside = box && subpatcherOf(box);
 		if (!inside) return null;
 		steps.push(stepInto(box, boxes, inside.name));
-		level = inside;
+		patcher = inside;
 	}
 	location = steps;
-	return level;
+	return patcher;
 }
 
 /** The level to act on: the one the caller saw, or the failure to answer with when it is gone. After that the location is the top level. */
-export function currentLevel(target: Patch): Outcome<{ level: Patcher }> {
+export function currentLevel(target: Patch): Outcome<CurrentLevel> {
 	const elsewhere = location.length > 0 && located !== null && !isSame(located, target);
 	located = target;
-	const level = elsewhere ? null : follow(target.p);
-	if (level) return { ok: true, level };
+	const patcher = elsewhere ? null : follow(target.p);
+	if (patcher) return { ok: true, patcher, patch: target, level: location.map(({ name }) => name) };
 	toTopLevel();
 	return {
 		ok: false,
@@ -98,9 +101,9 @@ export function currentLevel(target: Patch): Outcome<{ level: Patcher }> {
 	};
 }
 
-/** One level down, into a subpatcher box of `level`, the current one. */
-export function enter(box: Maxobj, level: Patcher): void {
-	location.push(stepInto(box, listObjects(level), ""));
+/** One level down, into a subpatcher box of the current level. */
+export function enter(box: Maxobj, { patcher }: CurrentLevel): void {
+	location.push(stepInto(box, listObjects(patcher), ""));
 }
 
 /** One level up; false at the top level. */

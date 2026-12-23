@@ -3,11 +3,12 @@
  * top level is little more than the header.
  */
 
-import { convertMaxpat, type PatchContext, type RawMaxpat } from "../shared/patch.ts";
+import type { PatchContent } from "../shared/patch.ts";
+import { convertMaxpat, type RawMaxpat } from "./maxpat.ts";
 
 interface HelpTab {
 	name: string;
-	patch: PatchContext;
+	patch: PatchContent;
 }
 
 /** The tabs that have something in them, in the order of Max: that of their boxes, left to right, then down. */

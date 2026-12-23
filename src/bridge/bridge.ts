@@ -18,10 +18,10 @@
  * every command) is src/shared/bridge-contract.ts, and commands.ts is compiled
  * against it. Replies are { ok: true, ...result } or { ok: false, error };
  * every field of a result is always sent (absent values are null). Every
- * command answers at once. Every mutation result carries a fresh
- * `context` snapshot { patch, path, boxes, connections: [{ from, outlet, to,
- * inlet }] } (box ids) of the level it edited: the target patch, or the
- * subpatcher entered with `open_subpatcher` (`path`).
+ * command answers at once. The result of every edit carries a fresh `context`:
+ * a snapshot { patch: { title, path }, level, boxes, connections: [{ from,
+ * outlet, to, inlet }] } (box ids) of the level it edited, the target patch or
+ * the subpatcher entered with `open_subpatcher` (`level`).
  * The inlet takes the console and audio messages of the abstraction; there is
  * no outlet.
  */

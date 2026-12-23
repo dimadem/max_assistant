@@ -3,16 +3,15 @@
  * of both protocol revisions.
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import packageInfo from "../../package-info.json" with { type: "json" };
-import { EMPTY_PATCH } from "../shared/patch.ts";
-import { serveFakeBridge } from "./fake-bridge.ts";
+import { fakeBridge, serveBridge } from "./fake-bridge.ts";
 import { readMaxDocs } from "./max-docs.ts";
 import { objectResource } from "./resources.ts";
-import { REVISIONS, startServer } from "./server-process.ts";
+import { openServer, REVISIONS, startServer } from "./test-client.ts";
 import { DESTROY, READ, RESTART, WRITE } from "./tools/tool.ts";
 
 const TOOLS: [string, object, string][] = [
@@ -55,19 +54,17 @@ function argumentsOf({ inputSchema: { properties, required = [] } }: Tool): stri
 		.join(" ");
 }
 
-const infoPath = join(mkdtempSync(join(tmpdir(), "protocol-")), ".bridge.json");
-const bridge = serveFakeBridge(infoPath, () => ({ ok: true, context: { ...EMPTY_PATCH, patch: "demo" }, note: null }));
-const servers = await Promise.all(
-	REVISIONS.map(async (revision) => ({ revision, server: await startServer(infoPath, revision) })),
-);
-afterAll(() => {
-	for (const { server } of servers) server.stop();
-	bridge.stop();
+const demo = { title: "demo", path: null };
+const bridge = fakeBridge({
+	get_context: () => ({ ok: true, context: { patch: demo, level: [], boxes: [], connections: [] }, note: null }),
 });
+const NOT_RUNNING = "The Max bridge is not running";
 
-describe.each(servers)("protocol $revision", ({ server }) => {
-	const readResource = (uri: string) => server.request("resources/read", { uri });
+const servers = await Promise.all(
+	REVISIONS.map(async (revision) => ({ revision, server: await openServer(bridge, revision) })),
+);
 
+describe.each(servers)("protocol $revision", ({ revision, server }) => {
 	test("tools/list: names, hints and arguments", async () => {
 		const { result } = await server.request("tools/list", {});
 		const tools: Tool[] = result.tools;
@@ -88,29 +85,34 @@ describe.each(servers)("protocol $revision", ({ server }) => {
 	});
 
 	test("max://patch/current is the live patch; without a bridge it is an error", async () => {
-		writeFileSync(infoPath, JSON.stringify(bridge.info));
-		const { result } = await readResource("max://patch/current");
-		expect(JSON.parse(result.contents[0].text)).toMatchObject({ patch: "demo", objects: [] });
-		rmSync(infoPath);
-		const { error } = await readResource("max://patch/current");
-		expect(error).toMatchObject({ code: -32603, message: expect.stringContaining("The Max bridge is not running") });
+		const read = { uri: "max://patch/current" };
+		const { result } = await server.request("resources/read", read);
+		expect(JSON.parse(result.contents[0].text)).toEqual({ patch: demo, level: [], objects: [], connections: [] });
+		const alone = await openServer(fakeBridge({ get_context: () => ({ ok: false, error: NOT_RUNNING }) }), revision);
+		const { error } = await alone.request("resources/read", read);
+		expect(error).toMatchObject({ code: -32603, message: expect.stringContaining(NOT_RUNNING) });
 	});
 
 	test("max://object/{name} of an unknown object is the protocol's not-found error", async () => {
 		const uri = "max://object/no%20such~";
-		expect((await readResource(uri)).error).toMatchObject({ code: -32602, data: { uri } });
+		expect((await server.request("resources/read", { uri })).error).toMatchObject({ code: -32602, data: { uri } });
 	});
 });
 
-test("the server has the version of the package", async () => {
+test("the program a client starts has the version of the package, and calls the bridge of MAX_BRIDGE_INFO", async () => {
+	const infoPath = join(mkdtempSync(join(tmpdir(), "protocol-")), ".bridge.json");
+	const served = serveBridge(infoPath, bridge);
 	const server = await startServer(infoPath, "2026-07-28");
 	const { result } = await server.request("server/discover", {});
+	const { text } = await server.call("get_patch_context", {});
 	server.stop();
+	served.stop();
 	expect(result._meta["io.modelcontextprotocol/serverInfo"]).toEqual({
 		name: "max-msp",
 		title: "Max Assistant",
 		version: packageInfo.version,
 	});
+	expect(JSON.parse(text)).toMatchObject({ patch: demo, level: [] });
 });
 
 test("the name in max://object/{name} is decoded", () => {

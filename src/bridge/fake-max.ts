@@ -13,7 +13,7 @@
 
 import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
-import type { BridgeCommand, BridgeCommands } from "../shared/bridge-contract.ts";
+import type { BridgeCommand, BridgeCommands, BridgeReply } from "../shared/bridge-contract.ts";
 
 /** Inlets and outlets of the objects this Max knows. */
 const OBJECTS = new Map([
@@ -27,6 +27,8 @@ const OBJECTS = new Map([
 	["v8", [1, 1]],
 	["message", [2, 1]],
 	["comment", [1, 0]],
+	["console", [0, 3]],
+	["peakamp~", [1, 1]],
 ]);
 
 interface Cord {
@@ -204,6 +206,8 @@ export const PACKAGE = "HD:/package";
 export const TOKEN = "t".repeat(64);
 /** What was printed as errors in the Max console */
 export const printed = { lines: 0 };
+/** What was sent to Max itself with `messnamed`: receiver, selector, arguments */
+export const sent: unknown[][] = [];
 /** The files on disk, by path */
 export const files = new Map<string, string>();
 /** The ports something listens on; those of another program are put here by the test */
@@ -219,6 +223,7 @@ export function startMax(...open: FakePatcher[]): void {
 	front = null;
 	stored = {};
 	printed.lines = 0;
+	sent.length = 0;
 	for (const started of [files, ports, tasks]) started.clear();
 	files.set(`${PACKAGE}/javascript/max_assistant.bridge.js`, "");
 	files.set(`${PACKAGE}/.bridge-token`, TOKEN);
@@ -241,11 +246,13 @@ export function visit(patch: FakePatcher): void {
 	front = null;
 }
 
-/** The box of the bridge abstraction, to be put into a patch. */
-export function bridgeBox(): FakeBox {
+/** The box of the bridge abstraction, to be put into a patch; of what feeds the [v8] in it, only these objects. */
+export function bridgeBox(...taps: string[]): FakeBox {
 	const path = `${PACKAGE}/patchers/max_assistant.bridge.maxpat`;
 	const v8 = new FakeBox("v8 max_assistant.bridge.js", 0, null);
-	return new FakeBox("max_assistant.bridge", 0, new FakePatcher("max_assistant.bridge", path, [v8]));
+	const abstraction = new FakePatcher("max_assistant.bridge", path, [v8]);
+	for (const tap of taps) abstraction.connect(abstraction.newdefault(0, 0, tap), 0, v8, 0);
+	return new FakeBox("max_assistant.bridge", 0, abstraction);
 }
 
 class FakeFile {
@@ -362,7 +369,9 @@ export function startBridge(host: FakeBox, ...args: string[]) {
 		},
 		require: () => http,
 		post() {},
-		messnamed() {},
+		messnamed(...message: unknown[]) {
+			sent.push(message);
+		},
 	});
 	runInContext(script, context);
 
@@ -382,25 +391,27 @@ export function startBridge(host: FakeBox, ...args: string[]) {
 		);
 		return answer;
 	}
-	async function reply<K extends BridgeCommand>(type: K, params: BridgeCommands[K]["params"]) {
+	async function call<K extends BridgeCommand>(type: K, params: BridgeCommands[K]["params"]): Promise<BridgeReply<K>> {
 		return JSON.parse((await send(JSON.stringify({ type, ...params }), TOKEN)).body);
 	}
 	return {
 		send,
+		call,
 		/** The result of a command; one that fails throws its error. */
 		async run<K extends BridgeCommand>(
 			type: K,
 			params: BridgeCommands[K]["params"],
 		): Promise<BridgeCommands[K]["result"]> {
-			const { ok, error, ...result } = await reply(type, params);
-			if (!ok) throw new Error(error);
+			const reply = await call(type, params);
+			if (!reply.ok) throw new Error(reply.error);
+			const { ok, ...result } = reply;
 			return result;
 		},
 		/** The error of a command that has to fail. */
 		async refused<K extends BridgeCommand>(type: K, params: BridgeCommands[K]["params"]): Promise<string> {
-			const { ok, error } = await reply(type, params);
-			if (ok) throw new Error(`${type} was not refused`);
-			return error;
+			const reply = await call(type, params);
+			if (reply.ok) throw new Error(`${type} was not refused`);
+			return reply.error;
 		},
 		/** Max says that the patch around the script has loaded. */
 		loadbang: (): void => context["loadbang"](),
@@ -409,4 +420,4 @@ export function startBridge(host: FakeBox, ...args: string[]) {
 	};
 }
 
-export type FakeBridge = ReturnType<typeof startBridge>;
+export type RunningBridge = ReturnType<typeof startBridge>;

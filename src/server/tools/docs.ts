@@ -6,12 +6,12 @@
 import { readFileSync } from "node:fs";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { convertMaxpat, type RawMaxpat } from "../../shared/patch.ts";
 import { readGuide, searchGuide } from "../guide.ts";
 import { exampleTab, helpTabs } from "../help-patch.ts";
 import { findHelpPatch, findPage, MAX_REFPAGES, type MaxDocs, maxDocs, summaryOf, USERGUIDE_DB } from "../max-docs.ts";
+import { convertMaxpat, type RawMaxpat } from "../maxpat.ts";
 import { refpageItem, searchIndex } from "../object-index.ts";
-import { describePatch } from "../patch-view.ts";
+import { describeContent } from "../patch-view.ts";
 import { fail, json, READ } from "./tool.ts";
 
 const GUIDE_PAGE_CHARS = 8000;
@@ -57,7 +57,7 @@ export function objectHelp(docs: MaxDocs, name: string, tab: string | null): Cal
 			path,
 			tab: shown?.name ?? null,
 			tabs: names,
-			...describePatch(patch, { path: false, rect: false, warnings: true }),
+			...describeContent(patch, { rect: false }),
 		});
 	} catch (e) {
 		return fail(`Failed to read ${path}: ${e instanceof Error ? e.message : e}`, null);

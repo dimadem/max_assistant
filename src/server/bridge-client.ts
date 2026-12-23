@@ -1,11 +1,10 @@
 /**
- * MCP-server side of the bridge: find the running Max assistant via
- * `<root>/.bridge.json` and POST a command to it, if it is of this version.
+ * MCP-server side of the bridge: finds the running Max assistant by its
+ * `.bridge.json` and POSTs a command to it, if it is of this version.
  */
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
 	BRIDGE_VERSION,
 	type BridgeCommand,
@@ -13,23 +12,15 @@ import {
 	type BridgeFailure,
 	type BridgeReply,
 } from "../shared/bridge-contract.ts";
-import { packageRoot } from "../shared/package-root.ts";
 import { bridgeToken } from "./bridge-token.ts";
 
-// Built: <root>/code/mcp-server.js. Run from source: <root>/src/server/bridge-client.ts.
-const PROJECT_ROOT = packageRoot(dirname(fileURLToPath(import.meta.url)));
-// Overridable for tests so they never touch the live bridge file.
-export const BRIDGE_INFO = process.env["MAX_BRIDGE_INFO"] ?? join(PROJECT_ROOT, ".bridge.json");
-
-/** How long to wait for an answer: the bridge answers in the turn it reads a command, so a late one means that Max is stuck. */
-const ANSWER_MS = 10_000;
+/** The bridge as the tools see it. */
+export interface Bridge {
+	call<K extends BridgeCommand>(type: K, params: BridgeCommands[K]["params"]): Promise<BridgeReply<K>>;
+}
 
 const NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge.";
 const MAY_HAVE_RUN = "The command may have run all the same: read the patch before you repeat it.";
-
-// A bridge without the abstraction around it has no console tap and no meters.
-export const bareBridge = (cannot: string) =>
-	`This bridge can't ${cannot}: it is a bare [v8 max_assistant.bridge.js]. Use the [max_assistant.bridge] abstraction instead (Extras > Max Assistant Bridge, or [max_assistant.bridge] in the patch).`;
 
 /** .bridge.json; `null` when there is none or it is not a bridge's. `version` is `null` in that of a bridge before 41. */
 function readInfo(path: string): { port: number; version: number | null } | null {
@@ -67,36 +58,31 @@ function lostAnswer(error: unknown, answerMs: number): string {
 	return `The connection to the Max bridge broke before the answer was there. ${MAY_HAVE_RUN}`;
 }
 
-export const callBridge = <K extends BridgeCommand>(infoPath: string, type: K, params: BridgeCommands[K]["params"]) =>
-	callBridgeFor(ANSWER_MS, infoPath, type, params);
-
-/** callBridge with another limit on the wait for the answer. */
-export async function callBridgeFor<K extends BridgeCommand>(
-	answerMs: number,
-	infoPath: string,
-	type: K,
-	params: BridgeCommands[K]["params"],
-): Promise<BridgeReply<K>> {
-	const info = readInfo(infoPath);
-	if (info === null) return failure(NOT_RUNNING);
-	const mismatch = versionMismatch(info.version);
-	if (mismatch !== null) return failure(mismatch);
-	let token: string;
-	try {
-		token = await bridgeToken(join(dirname(infoPath), ".bridge-token"));
-	} catch (e) {
-		return failure(`Nothing was sent to Max: no bridge token. ${e}`);
-	}
-	try {
-		const res = await fetch(`http://127.0.0.1:${info.port}/command`, {
-			method: "POST",
-			headers: { "content-type": "application/json", "x-bridge-token": token },
-			body: JSON.stringify({ type, ...params }),
-			signal: AbortSignal.timeout(answerMs),
-		});
-		const reply: BridgeReply<K> = await res.json();
-		return reply;
-	} catch (e) {
-		return failure(lostAnswer(e, answerMs));
-	}
+/** The bridge that writes the file `infoPath` (.bridge.json), read anew for every command; `answerMs`: how long to wait for an answer. */
+export function createBridge(infoPath: string, answerMs: number): Bridge {
+	return {
+		async call(type, params) {
+			const info = readInfo(infoPath);
+			if (info === null) return failure(NOT_RUNNING);
+			const mismatch = versionMismatch(info.version);
+			if (mismatch !== null) return failure(mismatch);
+			let token: string;
+			try {
+				token = await bridgeToken(join(dirname(infoPath), ".bridge-token"));
+			} catch (e) {
+				return failure(`Nothing was sent to Max: no bridge token. ${e}`);
+			}
+			try {
+				const res = await fetch(`http://127.0.0.1:${info.port}/command`, {
+					method: "POST",
+					headers: { "content-type": "application/json", "x-bridge-token": token },
+					body: JSON.stringify({ type, ...params }),
+					signal: AbortSignal.timeout(answerMs),
+				});
+				return await res.json();
+			} catch (e) {
+				return failure(lostAnswer(e, answerMs));
+			}
+		},
+	};
 }

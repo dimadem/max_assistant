@@ -1,15 +1,84 @@
 /**
- * Which script boxes may be created: the rules on real files in a temp
- * directory, then the switch, in a server process against a fake Max.
+ * Which boxes may be created: the objects that run code, the scripts the user
+ * may allow, with real files in a temp directory, and the switch.
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { serveFakeBridge } from "./fake-bridge.ts";
-import { scriptObject, scriptRefusal } from "./project-scripts.ts";
-import { refusals, toBoxSpec } from "./tools/editing.ts";
+import type { BridgeReply } from "../shared/bridge-contract.ts";
+import { refusal, refusals } from "./code-objects.ts";
+import { fakeBridge } from "./fake-bridge.ts";
+import { VOLUMES } from "./project-files.ts";
+import { toBoxSpec } from "./tools/editing.ts";
+
+describe("without the user's switch", () => {
+	const refused = (text: string) => refusal(toBoxSpec(text, null), null, VOLUMES);
+
+	test("refuses every object that runs code, with or without arguments", () => {
+		for (const text of [
+			"js",
+			"jsui",
+			"v8 evil.js",
+			"v8ui",
+			"v8.codebox",
+			"jstrigger (post(1))",
+			"node.script evil.js @autostart 1",
+			"node.codebox",
+			"mxj net.Evil",
+			"mxj~ Evil",
+			"jit.gl.lua",
+			'newobj @text "js evil.js"',
+		]) {
+			expect(refused(text)).toContain("add this object to the patch by hand");
+		}
+	});
+
+	test("names the refused class and ignores letter case", () => {
+		expect(refused("  JS evil.js")).toStartWith('"js" runs code inside Max');
+		expect(refused("jſ evil.js")).toStartWith('"js" runs code inside Max');
+		expect(refused("node.ſcript evil.js")).toStartWith('"node.script" runs code inside Max');
+	});
+
+	test("sees the class through quotes, escapes, punctuation and control characters", () => {
+		for (const text of [
+			'"js" evil.js',
+			'"node.script evil.js"',
+			"node\\.script evil.js",
+			"\\js evil.js",
+			"js\\ evil.js",
+			'no"de.scr"ipt evil.js',
+			'"v8"evil.js',
+			'" js" evil.js',
+			'"" js evil.js',
+			"js, evil.js",
+			"v8;x",
+			"mxj\0x",
+		])
+			expect(refused(text)).toContain("runs code inside Max");
+	});
+
+	test("lets ordinary objects through, also ones that merely start alike", () => {
+		for (const text of [
+			"cycle~ 440",
+			"jit.gl.gridshape",
+			"v8x",
+			"node.scriptx",
+			"route js v8",
+			'print "js x"',
+			"newobject",
+		]) {
+			expect(refused(text)).toBeNull();
+		}
+	});
+
+	test("message and comment boxes are text, not objects", () => {
+		expect(refusal(toBoxSpec("v8 evil.js", "message"), null, VOLUMES)).toBeNull();
+		expect(refusal(toBoxSpec("js", "comment"), null, VOLUMES)).toBeNull();
+		expect(refused("message js")).toBeNull();
+	});
+});
 
 const root = mkdtempSync(join(realpathSync(tmpdir()), "scripts-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -55,12 +124,13 @@ const volumes = join(root, "Volumes");
 mkdirSync(volumes);
 symlinkSync("/", join(volumes, "Macintosh HD"));
 
-const filesOf = (path: string | null) => ({ patch: { title: "", path, unsaved: false }, patchers: [], scripts: [] });
-function check(text: string, patch: string | null): string | null {
-	const object = scriptObject(text.split(" ")[0] ?? "");
-	if (object === null) throw new Error(`not a script object: ${text}`);
-	return scriptRefusal(object, toBoxSpec(text, null), filesOf(patch), volumes);
-}
+const filesOf = (path: string | null): BridgeReply<"get_files"> => ({
+	ok: true,
+	patch: { title: "", path, unsaved: false },
+	patchers: [],
+	scripts: [],
+});
+const check = (text: string, patch: string | null) => refusal(toBoxSpec(text, null), filesOf(patch), volumes);
 
 describe("a script of the project", () => {
 	test("is allowed beside the patch, and where the .maxproj says", () => {
@@ -169,121 +239,53 @@ describe("refused", () => {
 	});
 });
 
-let asked: string[] = [];
-let patch: string | null = main;
-let created: string[] = [];
-const infoPath = join(root, ".bridge.json");
-const bridge = serveFakeBridge(infoPath, (body) => {
-	const cmd: { type: string; objects: { name: string; text: string }[] } = JSON.parse(body);
-	asked.push(cmd.type);
-	const context = { patch: "main", path: [], boxes: [], connections: [] };
-	if (cmd.type === "get_files") return patch ? { ok: true, ...filesOf(patch) } : { ok: false, error: "no patch" };
-	if (cmd.type !== "create_objects") return { ok: true, context, note: null };
-	created = cmd.objects.map(({ text }) => text);
-	const objects = cmd.objects.map(({ name }) => ({ name, id: name }));
-	return { ok: true, objects, connected: 0, failed: { objects: [], connections: [] }, context };
-});
-afterAll(() => bridge.stop());
-
-describe("refusals", () => {
-	const ask = async (texts: string[], scriptsAllowed: boolean) => {
-		asked = [];
-		return refusals(
-			infoPath,
+describe("refusals: MAX_ALLOW_SCRIPTS", () => {
+	const set = process.env["MAX_ALLOW_SCRIPTS"] ?? "";
+	afterEach(() => {
+		process.env["MAX_ALLOW_SCRIPTS"] = set;
+	});
+	/** Why each box is refused, and the commands the bridge got. */
+	async function ask(texts: string[], allow: string, files = filesOf(main)) {
+		process.env["MAX_ALLOW_SCRIPTS"] = allow;
+		const bridge = fakeBridge({ get_files: () => files });
+		const errors = await refusals(
+			bridge,
 			texts.map((text) => toBoxSpec(text, null)),
-			scriptsAllowed,
 		);
-	};
+		return { errors, asked: bridge.types() };
+	}
 
-	test("asks for the files once, and only when a box depends on them", async () => {
-		expect(await ask(["v8 dmx.js", "*~ 0.5", "V8 none.js", "message v8 none.js"], true)).toEqual([
-			null,
-			null,
-			expect.stringContaining("Max would not find none.js"),
-			null,
-		]);
-		expect(asked).toEqual(["get_files"]);
-		expect(await ask(["cycle~", "js dmx.js", "message v8 dmx.js"], true)).toEqual([
-			null,
-			expect.stringContaining("by hand"),
-			null,
-		]);
-		expect(asked).toEqual([]);
+	test("1 or true: asks for the files once, and only when a box depends on them", async () => {
+		for (const on of ["1", "true"])
+			expect(await ask(["v8 dmx.js", "*~ 0.5", "V8 none.js", "message v8 none.js"], on)).toEqual({
+				errors: [null, null, expect.stringContaining("Max would not find none.js"), null],
+				asked: ["get_files"],
+			});
+		expect(await ask(["cycle~", "js dmx.js", "message v8 dmx.js"], "1")).toEqual({
+			errors: [null, expect.stringContaining("by hand"), null],
+			asked: [],
+		});
+	});
+
+	test("anything else is off: every script is refused, and nothing is asked", async () => {
+		const byHand = expect.stringMatching(/by hand.*MAX_ALLOW_SCRIPTS=1/);
+		for (const off of ["", "0", "false"])
+			expect(await ask(["v8 dmx.js", "node.script boot.mjs"], off)).toEqual({ errors: [byHand, byHand], asked: [] });
 	});
 
 	test("a class written in Max's own way is still a script box", async () => {
-		for (const error of await ask(['"v8" dmx.js', "v\\8 dmx.js", '"v8"dmx.js'], true))
+		for (const error of (await ask(['"v8" dmx.js', "v\\8 dmx.js", '"v8"dmx.js'], "1")).errors)
 			expect(error).toStartWith("Quotes, backslashes");
-	});
-
-	test("without the switch every script is refused, and nothing is asked", async () => {
-		const byHand = expect.stringMatching(/by hand.*MAX_ALLOW_SCRIPTS=1/);
-		expect(await ask(["v8 dmx.js", "node.script boot.mjs"], false)).toEqual([byHand, byHand]);
-		expect(asked).toEqual([]);
 	});
 
 	test("the switch opens no other object that runs code", async () => {
 		const others = ["js", "jsui", "v8ui", "v8.codebox", "jstrigger", "node.codebox", "mxj", "mxj~", "jit.gl.lua"];
-		for (const error of await ask(
-			others.map((name) => `${name} dmx.js`),
-			true,
-		))
+		const boxes = others.map((name) => `${name} dmx.js`);
+		for (const error of (await ask([...boxes, "v8 dmx.js"], "1")).errors.slice(0, -1))
 			expect(error).toEndWith("by hand.");
 	});
 
 	test("passes on why the bridge has no files", async () => {
-		patch = null;
-		expect(await ask(["v8 dmx.js"], true)).toEqual(["no patch"]);
-		patch = main;
-	});
-});
-
-describe("MAX_ALLOW_SCRIPTS", () => {
-	// A server process of its own, for one call.
-	async function build(allowScripts: string): Promise<{ failed: { objects: { name: string }[] } }> {
-		[asked, created] = [[], []];
-		const server = Bun.spawn(["bun", join(import.meta.dir, "mcp-server.ts")], {
-			stdin: "pipe",
-			stdout: "pipe",
-			stderr: "inherit",
-			env: { ...process.env, MAX_BRIDGE_INFO: infoPath, MAX_ALLOW_SCRIPTS: allowScripts },
-		});
-		const send = (message: object) => server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-		const clientInfo = { name: "test", version: "0" };
-		send({ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo } });
-		send({ method: "notifications/initialized" });
-		const objects = [
-			{ name: "good", text: "v8 dmx.js" },
-			{ name: "bad", text: "node.script link.js @autostart 1" },
-			{ name: "gain", text: "*~ 0.5" },
-		];
-		send({ id: 2, method: "tools/call", params: { name: "create_objects", arguments: { objects } } });
-		let output = "";
-		for await (const text of server.stdout.pipeThrough(new TextDecoderStream())) {
-			output += text;
-			const answer = output
-				.split("\n")
-				.slice(0, -1)
-				.find((line) => JSON.parse(line).id === 2);
-			if (!answer) continue;
-			server.kill();
-			return JSON.parse(JSON.parse(answer).result.content[0].text);
-		}
-		throw new Error("the MCP server closed its output");
-	}
-
-	test("1 and true let the project's scripts through; the other boxes are built either way", async () => {
-		for (const on of ["1", "true"]) {
-			expect((await build(on)).failed.objects.map(({ name }) => name)).toEqual(["bad"]);
-			expect(created).toEqual(["v8 dmx.js", "*~ 0.5"]);
-		}
-	});
-
-	test("anything else is off", async () => {
-		for (const off of ["", "0", "false"]) {
-			expect((await build(off)).failed.objects.map(({ name }) => name)).toEqual(["good", "bad"]);
-			expect(created).toEqual(["*~ 0.5"]);
-			expect(asked).not.toContain("get_files");
-		}
+		expect((await ask(["v8 dmx.js"], "1", { ok: false, error: "no patch" })).errors).toEqual(["no patch"]);
 	});
 });

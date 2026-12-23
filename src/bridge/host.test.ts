@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
 	bridgeBox,
 	FakeBox,
-	type FakeBridge,
 	FakePatcher,
 	openWindow,
+	type RunningBridge,
 	startBridge,
 	startMax,
 	tick,
@@ -14,10 +14,11 @@ import {
 } from "./fake-max.ts";
 
 const BUTTON = { box: "object", text: "button", name: "bridge", x: 90, y: 0 } as const;
-const titles = async (bridge: FakeBridge) => (await bridge.run("list_patches", {})).patches.map(({ title }) => title);
+const titles = async (bridge: RunningBridge) =>
+	(await bridge.run("list_patches", {})).patches.map(({ title }) => title);
 
 describe("embedded in the patch it edits", () => {
-	let bridge: FakeBridge;
+	let bridge: RunningBridge;
 	let host: FakeBox;
 	let show: FakePatcher;
 	beforeEach(() => {
@@ -32,7 +33,7 @@ describe("embedded in the patch it edits", () => {
 
 	test("that patch is the target wherever the user is, and the only one", async () => {
 		const reply = await bridge.run("create_objects", { objects: [BUTTON], connections: [] });
-		expect(reply.context).toMatchObject({ patch: "show", path: [] });
+		expect(reply.context).toMatchObject({ patch: { title: "show", path: "HD:/show.maxpat" }, level: [] });
 		expect(show.boxes.length).toBe(3);
 		expect((await bridge.run("list_patches", {})).patches).toEqual([
 			{ title: "show", path: "HD:/show.maxpat", target: true },
@@ -59,13 +60,32 @@ describe("embedded in the patch it edits", () => {
 		const around = new FakePatcher("around", "HD:/around.maxpat", [new FakeBox("bpatcher", 0, extras)]);
 		startMax(around);
 		bridge = startBridge(inner, "standalone");
-		expect((await bridge.run("get_context", {})).context).toMatchObject({ patch: "around", boxes: [] });
+		expect((await bridge.run("get_context", {})).context).toMatchObject({ patch: { title: "around" }, boxes: [] });
 	});
+});
+
+test("the console and the audio need what the abstraction puts around the [v8]", async () => {
+	const start = (host: FakeBox) => {
+		startMax(new FakePatcher("show", "HD:/show.maxpat", [host]));
+		return startBridge(host);
+	};
+	const bare = start(bridgeBox());
+	const [consoleError, audioError] = [
+		"can't read the Max console: it is a bare [v8",
+		"can't measure audio or switch it: it is a bare [v8",
+	];
+	expect(await bare.refused("get_console", { after: 0 })).toContain(consoleError);
+	expect(await bare.refused("measure_audio", { seconds: 1 })).toContain(audioError);
+	expect(await bare.refused("get_audio", {})).toContain(audioError);
+	const tapped = start(bridgeBox("console", "peakamp~"));
+	expect(await tapped.run("get_console", { after: 0 })).toEqual({ entries: [], next: 0 });
+	expect(await tapped.run("measure_audio", { seconds: 1 })).toMatchObject({ dsp: false, seconds: 0 });
+	expect(await tapped.run("get_audio", {})).toEqual({ dsp: false });
 });
 
 describe("several bridges in one Max", () => {
 	const saved = (host: FakeBox) => new FakePatcher("show", "HD:/show.maxpat", [host]);
-	function startStandalone(...others: FakePatcher[]): FakeBridge {
+	function startStandalone(...others: FakePatcher[]): RunningBridge {
 		const host = bridgeBox();
 		startMax(new FakePatcher("Max Assistant Bridge", "HD:/bridge.maxpat", [host]), ...others);
 		return startBridge(host, "standalone");

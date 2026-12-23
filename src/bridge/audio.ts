@@ -17,7 +17,7 @@
 import type { AudioLevel } from "../shared/bridge-contract.ts";
 import { isOver, type Reading, windowSamples } from "./audio-window.ts";
 import type { Handlers } from "./handler.ts";
-import { taps } from "./taps.ts";
+import { needTaps, taps } from "./taps.ts";
 
 const silence = (): [AudioLevel, AudioLevel] => [
 	{ peak: 0, rms: 0 },
@@ -51,6 +51,8 @@ function bang(objs: Maxobj[]): void {
 	for (const obj of objs) obj.message("bang");
 }
 
+const needMeters = () => needTaps("peakamp~", "measure audio or switch it");
+
 // Asks [dspstate~] for its report.
 export function askAudioState(): void {
 	bang(taps("dspstate~"));
@@ -58,21 +60,22 @@ export function askAudioState(): void {
 
 export const audioCommands: Handlers<"measure_audio" | "get_audio" | "set_audio"> = {
 	measure_audio(cmd) {
-		const peaks = taps("peakamp~");
-		const metering = peaks.length > 0;
+		const peaks = needMeters();
+		if (!peaks.ok) return peaks;
 		levels = silence();
-		if (!audioOn) return { ok: true, metering, dsp: false, seconds: 0, channels: levels };
-		bang([...peaks, ...taps("snapshot~")]);
+		if (!audioOn) return { ok: true, dsp: false, seconds: 0, channels: levels };
+		bang([...peaks.objs, ...taps("snapshot~")]);
 		const at = Date.now();
 		const read = reading && isOver(reading, at) ? reading : null;
 		const samples = windowSamples(cmd.seconds, sampleRate);
 		for (const average of taps("average~")) average.message("int", samples);
 		reading = { at, seconds: samples / sampleRate };
-		return { ok: true, metering, dsp: true, seconds: read ? read.seconds : 0, channels: read ? levels : silence() };
+		return { ok: true, dsp: true, seconds: read ? read.seconds : 0, channels: read ? levels : silence() };
 	},
 
 	get_audio() {
-		return { ok: true, metering: taps("peakamp~").length > 0, dsp: audioOn };
+		const meters = needMeters();
+		return meters.ok ? { ok: true, dsp: audioOn } : meters;
 	},
 
 	set_audio(cmd) {

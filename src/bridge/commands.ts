@@ -7,20 +7,20 @@
 import type { BridgeCommand, BridgeCommands, BridgeReply } from "../shared/bridge-contract.ts";
 import { audioCommands } from "./audio.ts";
 import { consoleCommands } from "./console.ts";
+import { editingCommands } from "./editing.ts";
 import { fileCommands } from "./files.ts";
 import type { Handlers } from "./handler.ts";
-import { mutations } from "./mutations.ts";
-import { navigation } from "./navigation.ts";
+import { navigationCommands } from "./navigation.ts";
 import type { Params } from "./request.ts";
 import { scriptCommands } from "./scripts.ts";
 
 const commands: Handlers<BridgeCommand> = {
-	...navigation,
+	...navigationCommands,
 	...fileCommands,
 	...scriptCommands,
 	...consoleCommands,
 	...audioCommands,
-	...mutations,
+	...editingCommands,
 };
 
 function isCommand(type: string): type is BridgeCommand {

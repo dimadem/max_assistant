@@ -10,11 +10,11 @@ const entries: ConsoleEntry[] = [
 ];
 
 test("passes every entry and the cursor through", () => {
-	expect(consoleReport({ entries, next: 6, capturing: true }, false, 50)).toEqual({ entries, skipped: 0, next: 6 });
+	expect(consoleReport({ entries, next: 6 }, false, 50)).toEqual({ entries, skipped: 0, next: 6 });
 });
 
 test("errors_only keeps errors but still advances the cursor past everything read", () => {
-	expect(consoleReport({ entries, next: 6, capturing: true }, true, 50)).toEqual({
+	expect(consoleReport({ entries, next: 6 }, true, 50)).toEqual({
 		entries: [error],
 		skipped: 0,
 		next: 6,
@@ -22,23 +22,19 @@ test("errors_only keeps errors but still advances the cursor past everything rea
 });
 
 test("limit keeps the newest lines, counts the others, and leaves the cursor at the end", () => {
-	expect(consoleReport({ entries, next: 6, capturing: true }, false, 2)).toEqual({
+	expect(consoleReport({ entries, next: 6 }, false, 2)).toEqual({
 		entries: entries.slice(1),
 		skipped: 1,
 		next: 6,
 	});
 	// of the lines asked for: the two messages are not counted
-	expect(consoleReport({ entries, next: 6, capturing: true }, true, 1)).toMatchObject({ entries: [error], skipped: 0 });
+	expect(consoleReport({ entries, next: 6 }, true, 1)).toMatchObject({ entries: [error], skipped: 0 });
 });
 
 test("an empty console is a valid answer", () => {
-	expect(consoleReport({ entries: [], next: 6, capturing: true }, true, 50)).toEqual({
+	expect(consoleReport({ entries: [], next: 6 }, true, 50)).toEqual({
 		entries: [],
 		skipped: 0,
 		next: 6,
 	});
-});
-
-test("no [console] connected → null, even if the bridge sent entries", () => {
-	expect(consoleReport({ entries, next: 6, capturing: false }, false, 50)).toBeNull();
 });

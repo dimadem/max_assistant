@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { BridgeCommands } from "../shared/bridge-contract.ts";
-import { bridgeBox, FakeBox, type FakeBridge, FakePatcher, startBridge, startMax, visit } from "./fake-max.ts";
+import { bridgeBox, FakeBox, FakePatcher, type RunningBridge, startBridge, startMax, visit } from "./fake-max.ts";
 
 type NewBox = BridgeCommands["create_objects"]["params"]["objects"][number];
 type Cords = BridgeCommands["create_objects"]["params"]["connections"];
@@ -11,7 +11,7 @@ const named = (varname: string, text: string, x: number) => Object.assign(box(te
 const object = (name: string | null, text: string): NewBox => ({ box: "object", text, name, x: null, y: null });
 const cord = (from: string, outlet: number, to: string, inlet: number) => ({ from, outlet, to, inlet });
 
-let bridge: FakeBridge;
+let bridge: RunningBridge;
 let patch: FakePatcher;
 const create = (objects: NewBox[], connections: Cords) => bridge.run("create_objects", { objects, connections });
 const contextOf = async () => (await bridge.run("get_context", {})).context;
@@ -68,7 +68,7 @@ describe("create_objects", () => {
 			],
 			connected: 1,
 			failed: { objects: [], connections: [] },
-			context: { patch: "main", path: [], connections: [cord("osc", 0, "out", 1)] },
+			context: { patch: { title: "main" }, level: [], connections: [cord("osc", 0, "out", 1)] },
 		});
 		expect(reply.context.boxes.map(({ rect: [x, y] }) => [x, y])).toEqual([
 			[100, 0],

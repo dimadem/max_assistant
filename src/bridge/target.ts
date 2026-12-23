@@ -1,8 +1,7 @@
 /**
  * The patch the bridge edits. Embedded: the patch it sits in. Standalone: the
  * one locked with select_patch or open_patch, else the patcher window the user
- * focused last; a new one is opened when there is neither and a mutation needs
- * it.
+ * focused last; a new one is opened when there is neither and an edit needs it.
  *
  * The target never changes by itself. When the patch that was chosen is
  * closed, commands that need a target are refused, and go on when its file is
@@ -10,31 +9,37 @@
  * select_patch or open_patch, makes another patch the target.
  */
 
-import type { BridgeCommands } from "../shared/bridge-contract.ts";
-import { isOpen, type Patch, type PatchIdentity, read } from "./entry.ts";
+import type { OpenPatch } from "../shared/bridge-contract.ts";
+import type { PatchIdentity } from "../shared/patch.ts";
 import type { Outcome } from "./handler.ts";
 import { isHost, isStandalone, ownTop, registerHost, topLevel } from "./host.ts";
+import { identityOf, isOpen, type Patch, read } from "./open-patch.ts";
 
 /** A patch that edits go to; `p` is `null` while it is not open. */
 interface Chosen extends PatchIdentity {
 	p: Patcher | null;
 }
 
-let pinned: Chosen | null = null; // locked: wins over focus
+let locked: Chosen | null = null; // wins over focus
 let focused: Chosen | null = null; // where the user was last, or the patch the bridge opened itself
 let windows: Patch[] = []; // the open patches as last seen, without those that host a bridge
+const opening = new Set<string>(); // files Max was asked to open and has not shown yet
 
 const NO_TARGET =
 	"No patch is chosen: click its window in Max, choose an open one with select_patch, or open a file with open_patch.";
 
 function notOpen({ title, path }: PatchIdentity): string {
-	return `Edits go to the patch "${title}" (${path || "never saved"}), but it is not open: it was closed, or Max has not shown its window yet. No other patch is used instead. Open it with open_patch, choose another with select_patch, or follow the window the user goes to: select_patch with null.`;
+	const why =
+		path !== null && opening.has(path)
+			? "Max was asked to open it, and most likely shows its window when the user is back at Max: ask the user to go there, do not repeat open_patch"
+			: "it was closed, or Max could not open it. Open it with open_patch";
+	return `Edits go to the patch "${title}" (${path ?? "never saved"}), but it is not open: ${why}. No other patch is used instead: choose one with select_patch, or follow the window the user goes to, select_patch with null.`;
 }
 
 // A closed patch is not asked again (isOpen).
 function forget(closed: Patcher): void {
 	windows = windows.filter(({ p }) => p !== closed);
-	for (const chosen of [pinned, focused]) if (chosen?.p === closed) chosen.p = null;
+	for (const chosen of [locked, focused]) if (chosen?.p === closed) chosen.p = null;
 }
 
 // Those of the patches seen last that are still open.
@@ -58,6 +63,8 @@ export function openPatches(): Patch[] {
 	}
 	const topLevels = [...passed].filter((p) => !p.box); // a subpatcher in a window of its own has a box
 	windows = topLevels.map(read).filter((patch) => !isHost(patch));
+	// With Max in front every window is seen: a file without one was closed again, or could not be opened.
+	for (const path of opening) if (front || windows.some((patch) => patch.path === path)) opening.delete(path);
 	return windows;
 }
 
@@ -88,7 +95,7 @@ export function stopTracking(): void {
 // The chosen patch as it is now; `null` when it is not open. Once closed, it is found again by its file, if that is open in one window.
 function current(chosen: Chosen): Patch | null {
 	if (chosen.p && !isOpen(chosen.p)) forget(chosen.p);
-	if (!chosen.p && chosen.path) {
+	if (!chosen.p && chosen.path !== null) {
 		const [again, ...others] = openPatches().filter((patch) => patch.path === chosen.path);
 		if (again && !others.length) chosen.p = again.p;
 	}
@@ -100,19 +107,25 @@ function current(chosen: Chosen): Patch | null {
 
 /** Lock the target to an open patch, or with `null` follow the focused window again — the next one, if the last is closed. */
 export function lock(patch: Patch | null): void {
-	pinned = patch && { ...patch };
+	locked = patch && { ...patch };
 	if (!patch && focused && !current(focused)) focused = null;
 }
 
-/** Lock the target to a file that Max is about to open. */
-export function lockTo(path: string): void {
-	pinned = { p: null, title: (path.split("/").pop() ?? path).replace(/\.maxpat$/, ""), path };
+/**
+ * Lock the target to a file that Max is to open. Whether to ask Max for it: not
+ * when it was asked and has not shown the window yet, or there would be two.
+ */
+export function lockTo(path: string): boolean {
+	locked = { p: null, title: (path.split("/").pop() ?? path).replace(/\.maxpat$/, ""), path };
+	const asked = opening.has(path);
+	opening.add(path);
+	return !asked;
 }
 
 /** The target as it is: `null` when the bridge is standalone and no patch was ever chosen; an error when the chosen one is not open. */
 export function findTarget(): Outcome<{ target: Patch | null }> {
 	if (!isStandalone()) return { ok: true, target: read(ownTop()) };
-	const chosen = pinned ?? focused;
+	const chosen = locked ?? focused;
 	if (!chosen) return { ok: true, target: null };
 	const target = current(chosen);
 	return target ? { ok: true, target } : { ok: false, error: notOpen(chosen) };
@@ -126,19 +139,15 @@ export function needTarget(): Outcome<{ target: Patch }> {
 }
 
 // Embedded: the one patch the bridge can edit.
-export function listPatches(): BridgeCommands["list_patches"]["result"]["patches"] {
+export function listPatches(): OpenPatch[] {
 	const found = findTarget();
 	const target = found.ok ? found.target : null;
 	const patches = isStandalone() ? openPatches() : [read(ownTop())];
-	return patches.map((patch) => ({
-		title: patch.title,
-		path: patch.path || null,
-		target: patch.p === target?.p,
-	}));
+	return patches.map((patch) => ({ ...identityOf(patch), target: patch.p === target?.p }));
 }
 
 /**
- * Opens a new patch and makes it the target, for a mutation without one.
+ * Opens a new patch and makes it the target, for an edit without one.
  *
  * A new Patcher has no window on screen, and `wind.visible = 1` gives it none
  * while Max is in the background. The `front` message does, and Max stays in
@@ -171,7 +180,7 @@ export function openTarget(): Patch {
  * window.
  */
 export function closeTarget(target: Patch): void {
-	pinned = { ...target };
+	locked = { ...target };
 	forget(target.p);
 	target.p.message("wclose");
 }

@@ -5,10 +5,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { BridgeCommands, ConsoleEntry } from "../../shared/bridge-contract.ts";
-import { BRIDGE_INFO, bareBridge, callBridge } from "../bridge-client.ts";
+import type { Bridge } from "../bridge-client.ts";
 import { fail, json, READ } from "./tool.ts";
-
-const NO_CONSOLE = bareBridge("read the Max console");
 
 interface ConsoleReport {
 	entries: ConsoleEntry[];
@@ -18,19 +16,18 @@ interface ConsoleReport {
 	next: number;
 }
 
-/** The last `limit` lines; `null` when the bridge has no [console] to read from. */
+/** The last `limit` lines. */
 export function consoleReport(
 	result: BridgeCommands["get_console"]["result"],
 	errorsOnly: boolean,
 	limit: number,
-): ConsoleReport | null {
-	if (!result.capturing) return null;
+): ConsoleReport {
 	const entries = errorsOnly ? result.entries.filter((e) => e.kind === "error") : result.entries;
 	const skipped = Math.max(0, entries.length - limit);
 	return { entries: entries.slice(skipped), skipped, next: result.next };
 }
 
-export function registerConsoleTools(server: McpServer): void {
+export function registerConsoleTools(server: McpServer, bridge: Bridge): void {
 	server.registerTool(
 		"get_console",
 		{
@@ -45,10 +42,8 @@ export function registerConsoleTools(server: McpServer): void {
 			annotations: READ,
 		},
 		async ({ after, errors_only, limit }) => {
-			const reply = await callBridge(BRIDGE_INFO, "get_console", { after });
-			if (!reply.ok) return fail(reply.error, null);
-			const report = consoleReport(reply, errors_only, limit);
-			return report ? json(report) : fail(NO_CONSOLE, null);
+			const reply = await bridge.call("get_console", { after });
+			return reply.ok ? json(consoleReport(reply, errors_only, limit)) : fail(reply.error, null);
 		},
 	);
 }

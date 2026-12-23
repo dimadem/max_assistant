@@ -7,10 +7,10 @@ export const INSTRUCTIONS = `Build and inspect Max/MSP patches in the user's run
 Selection: objects the user selected in Max are listed in get_patch_context → \`selection\`. "this / these / the selected / выделенное" refers to them; build around or modify them.
 
 Workflow
-1. get_patch_context — which patch you edit (\`patch\`) and the subpatcher you are in (\`path\`), objects, connections (by id), warnings.
+1. get_patch_context — which patch you edit (\`patch\`: title and file) and the subpatcher you are in (\`level\`), objects, connections (by id), warnings.
 2. Unknown object → search_objects. How-to / idioms (line~ envelopes, poly~, pattr, MC…) → search_guide + read_guide.
 3. Before using inlets, modes, attributes or arguments → get_object_docs (pass \`item\` for the full text of one message/attribute, e.g. mode lists). get_object_help shows a working example. Never guess.
-4. Build with create_objects (boxes + cords in one call; omit x/y for auto-layout). Fix with connect/disconnect/delete. Each edit says where it went: \`patch\`, \`path\`.
+4. Build with create_objects (boxes + cords in one call; omit x/y for auto-layout). Fix with connect/disconnect/delete. Each edit says where it went: \`patch\`, \`level\`.
 5. Read \`warnings\` in every result (signal feedback loops, invalid objects) and fix them. After building, get_console shows what Max printed (errors such as a bad attribute or argument).
 6. Sound: you can't hear, but measure_audio meters what Max sends to the audio output (peak and RMS of channels 1–2 — level only, not pitch or timbre). set_audio(on: true) makes sound on the user's speakers: tell the user first, keep levels low (e.g. '*~ 0.1' before dac~), measure, then set_audio(on: false) unless the user wants it on.
 

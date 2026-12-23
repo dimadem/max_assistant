@@ -1,7 +1,6 @@
 /**
- * The patch as the MCP tools see it — one shape for the live patch (from
- * [v8 max_assistant.bridge.js]) and for .maxpat files (help patches). Connections reference
- * boxes by id, the same shape the model sees.
+ * The shape of a patch, one for the live patch, for .maxpat files and for the
+ * answers of the MCP tools. Connections reference boxes by id.
  */
 
 /** [x, y, width, height] in pixels */
@@ -25,14 +24,6 @@ export interface Box {
 	subpatcher: boolean;
 }
 
-/** The object class of a box: `newobj` (and invalid) boxes carry it as the first word of their text. */
-export function className(b: Box): string {
-	if (b.maxclass === "newobj" || b.maxclass === "jbogus") {
-		return b.text.trim().split(/\s+/)[0] || b.maxclass;
-	}
-	return b.maxclass;
-}
-
 /** A patchcord `from:outlet → to:inlet` (box ids) */
 export interface Connection {
 	from: string;
@@ -41,68 +32,24 @@ export interface Connection {
 	inlet: number;
 }
 
-export interface PatchContext {
-	/** Window title of the live patch; "" for files and when no patch is open */
-	patch: string;
-	/** Subpatcher names from the top-level patch down to the level shown; empty at the top */
-	path: string[];
+/** What is on one level of a patch. */
+export interface PatchContent {
 	boxes: Box[];
 	connections: Connection[];
 }
 
-export const EMPTY_PATCH: PatchContext = { patch: "", path: [], boxes: [], connections: [] };
-
-// ---------------------------------------------------------------------------
-// .maxpat JSON — Cycling '74's file format, so its optional fields stay
-// optional here; convertMaxpat is the boundary that turns them into nulls.
-// ---------------------------------------------------------------------------
-
-interface RawBox {
-	id: string;
-	varname?: string;
-	maxclass: string;
-	text?: string;
-	patching_rect: Rect;
-	numinlets: number;
-	numoutlets: number;
-	/** The patcher a box holds: `box` for a Max subpatcher, `dsp.gen` / `jit.gen` for gen. Boxes that load a file have none. */
-	patcher?: RawPatcher & { classnamespace: string; showontab?: 0 | 1 };
+/** Which patch: the one of a top-level patcher window. */
+export interface PatchIdentity {
+	/** Window title without its "(unlocked)"… suffix */
+	title: string;
+	/** Its file; `null` when it was never saved */
+	path: string | null;
 }
 
-interface RawPatchline {
-	source: [string, number];
-	destination: [string, number];
-}
-
-interface RawPatcher {
-	boxes: { box: RawBox }[];
-	lines: { patchline: RawPatchline }[];
-}
-
-export interface RawMaxpat {
-	patcher: RawPatcher;
-}
-
-/** Convert a parsed .maxpat JSON into PatchContext (varname wins as id). */
-export function convertMaxpat(raw: RawMaxpat): PatchContext {
-	const idOf = new Map(raw.patcher.boxes.map(({ box: b }) => [b.id, b.varname ?? b.id]));
-	return {
-		patch: "",
-		path: [],
-		boxes: raw.patcher.boxes.map(({ box: b }) => ({
-			id: idOf.get(b.id) ?? b.id,
-			maxclass: b.maxclass,
-			text: b.text ?? "",
-			rect: b.patching_rect,
-			inlets: b.numinlets,
-			outlets: b.numoutlets,
-			selected: false,
-			subpatcher: b.maxclass === "newobj" && b.patcher?.classnamespace === "box",
-		})),
-		connections: raw.patcher.lines.flatMap(({ patchline: { source, destination } }) => {
-			const from = idOf.get(source[0]);
-			const to = idOf.get(destination[0]);
-			return from && to ? [{ from, outlet: source[1], to, inlet: destination[1] }] : [];
-		}),
-	};
+/** One level of the live patch: where it is, and what is there. */
+export interface PatchContext extends PatchContent {
+	/** `null` when there is no patch */
+	patch: PatchIdentity | null;
+	/** Subpatcher names from the top of the patch down to this level; empty at the top */
+	level: string[];
 }

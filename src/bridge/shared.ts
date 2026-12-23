@@ -1,16 +1,15 @@
 /**
  * What all bridges running in this Max share, and what outlives a reload of
  * this script (autowatch). Of patches data only, never a Patcher or a Maxobj:
- * see entry.ts.
+ * see open-patch.ts.
  */
 
+import type { PatchIdentity } from "../shared/patch.ts";
+
 /** The patch a bridge sits in. */
-export interface HostRecord {
+export interface HostRecord extends PatchIdentity {
 	/** `BRIDGE_ID` of that bridge */
 	bridge: string;
-	title: string;
-	/** "" when it was never saved */
-	path: string;
 }
 
 /** This run of this script: after a reload it is another one. */

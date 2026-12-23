@@ -4,54 +4,54 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRIDGE_VERSION } from "../shared/bridge-contract.ts";
-import { callBridge, callBridgeFor } from "./bridge-client.ts";
-import { serveFakeBridge } from "./fake-bridge.ts";
+import { createBridge } from "./bridge-client.ts";
+import { fakeBridge, serveBridge } from "./fake-bridge.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "bridge-"));
 const infoPath = join(dir, ".bridge.json");
 const tokenPath = join(dir, ".bridge-token");
-let commands = 0;
-// Fake bridge: answers every command with its type.
-const bridge = serveFakeBridge(infoPath, (body) => {
-	commands++;
-	return { ok: true, echo: JSON.parse(body).type };
-});
-const { port } = bridge.info;
-afterAll(() => bridge.stop());
+const max = fakeBridge({ get_audio: () => ({ ok: true, dsp: true }) });
+const served = serveBridge(infoPath, max);
+const { port } = served.info;
+afterAll(() => served.stop());
+const bridge = createBridge(infoPath, 1000);
 
 /** The error of a command sent with this text in .bridge.json. */
 async function errorWith(info: string): Promise<string | null> {
 	writeFileSync(infoPath, info);
-	const reply = await callBridge(infoPath, "get_context", {});
+	const reply = await bridge.call("get_audio", {});
 	return reply.ok ? null : reply.error;
 }
 
 beforeEach(() => {
-	writeFileSync(infoPath, JSON.stringify(bridge.info));
+	writeFileSync(infoPath, JSON.stringify(served.info));
 	rmSync(tokenPath, { force: true });
-	commands = 0;
+	max.seen.length = 0;
 });
 
 test("round-trips a command through HTTP and the fake bridge, with the token it makes", async () => {
-	const reply: unknown = await callBridge(infoPath, "get_context", {});
-	expect(reply).toEqual({ ok: true, echo: "get_context" });
+	expect(await bridge.call("get_audio", {})).toEqual({ ok: true, dsp: true });
+	expect(max.seen).toEqual([{ type: "get_audio", params: {} }]);
 	expect(existsSync(tokenPath)).toBe(true);
 });
 
 test("reports Max not running when the info file is missing, is not a bridge's, or nobody answers", async () => {
-	const missing = await callBridge(join(dir, "missing.json"), "get_context", {});
-	expect(missing).toMatchObject({ ok: false, error: expect.stringContaining("not running") });
+	const missing = createBridge(join(dir, "missing.json"), 1000);
+	expect(await missing.call("get_audio", {})).toMatchObject({
+		ok: false,
+		error: expect.stringContaining("not running"),
+	});
 	for (const info of ["", "{", "null", "7", "[]", "{}", '{"port":"7474","version":41}'])
 		expect(await errorWith(info)).toContain("not running");
-	const gone = serveFakeBridge(infoPath, () => ({ ok: true }));
+	const gone = serveBridge(infoPath, max);
 	gone.stop();
 	expect(await errorWith(JSON.stringify(gone.info))).toContain("not running");
-	expect(commands).toBe(0);
+	expect(max.seen).toEqual([]);
 });
 
 test("a bridge that does not answer in time: the command may have run", async () => {
-	const silent = serveFakeBridge(infoPath, () => new Promise(() => {}));
-	const reply = await callBridgeFor(50, infoPath, "get_context", {});
+	const silent = serveBridge(infoPath, fakeBridge({ get_audio: () => new Promise(() => {}) }));
+	const reply = await createBridge(infoPath, 50).call("get_audio", {});
 	silent.stop();
 	expect(reply).toEqual({
 		ok: false,
@@ -77,7 +77,7 @@ test("an older bridge gets no command: the package is to be updated", async () =
 	expect(error).toContain(`the Max bridge (version ${BRIDGE_VERSION - 1}) is older`);
 	expect(error).toContain("Update the Max Assistant package");
 	expect(error).toContain("close Extras > Max Assistant Bridge and open it again");
-	expect(commands).toBe(0);
+	expect(max.seen).toEqual([]);
 });
 
 test("a .bridge.json without a version number is an older bridge's", async () => {
@@ -86,18 +86,18 @@ test("a .bridge.json without a version number is an older bridge's", async () =>
 		{ port, version: `${BRIDGE_VERSION}` },
 	])
 		expect(await errorWith(JSON.stringify(info))).toContain("the Max bridge (version unknown) is older");
-	expect(commands).toBe(0);
+	expect(max.seen).toEqual([]);
 });
 
 test("a newer bridge gets no command: the server is to be updated and restarted", async () => {
 	const error = await errorWith(JSON.stringify({ port, version: BRIDGE_VERSION + 1 }));
 	expect(error).toContain(`this MCP server (version ${BRIDGE_VERSION}) is older`);
 	expect(error).toContain("Update the MCP server and restart it");
-	expect(commands).toBe(0);
+	expect(max.seen).toEqual([]);
 });
 
 test("without a readable token nothing is sent, and the error says why", async () => {
 	writeFileSync(tokenPath, "not a token");
-	expect(await errorWith(JSON.stringify(bridge.info))).toContain(`${tokenPath} holds no token`);
-	expect(commands).toBe(0);
+	expect(await errorWith(JSON.stringify(served.info))).toContain(`${tokenPath} holds no token`);
+	expect(max.seen).toEqual([]);
 });

@@ -9,7 +9,7 @@
  *   recently focused OTHER patcher window (target.ts).
  */
 
-import { type Patch, read } from "./entry.ts";
+import { identityOf, type Patch, read } from "./open-patch.ts";
 import { BRIDGE_ID, type HostRecord, shared } from "./shared.ts";
 
 // The argument is matched by name: the abstraction passes it on as `#1`, and
@@ -51,8 +51,7 @@ const otherHosts = (): HostRecord[] => (shared.hosts ?? []).filter((host) => hos
 // host of another (the Extras patcher, a patch with an embedded bridge) for
 // the user's patch. Again and again: the patch may be saved under a new name.
 export function registerHost(): void {
-	const { title, path } = read(ownTop());
-	shared.hosts = [...otherHosts(), { bridge: BRIDGE_ID, title, path }];
+	shared.hosts = [...otherHosts(), { bridge: BRIDGE_ID, ...identityOf(read(ownTop())) }];
 }
 
 export function leaveHosts(): void {
@@ -61,5 +60,5 @@ export function leaveHosts(): void {
 
 /** Whether a bridge sits in this patch: this one, or another, known by the file of its patch or, when it has none, by the title. */
 export function isHost({ p, title, path }: Patch): boolean {
-	return p === ownTop() || otherHosts().some((host) => host.path === path && (path !== "" || host.title === title));
+	return p === ownTop() || otherHosts().some((host) => host.path === path && (path !== null || host.title === title));
 }

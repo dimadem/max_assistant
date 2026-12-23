@@ -21,7 +21,7 @@
 
 import { type Atom, createConsoleLog } from "./console-log.ts";
 import type { Handlers } from "./handler.ts";
-import { taps } from "./taps.ts";
+import { needTaps } from "./taps.ts";
 
 const log = createConsoleLog(500);
 
@@ -35,6 +35,7 @@ export function console_error_type(type: Atom): void {
 
 export const consoleCommands: Handlers<"get_console"> = {
 	get_console(cmd) {
-		return { ok: true, ...log.read(cmd.after), capturing: taps("console").length > 0 };
+		const tap = needTaps("console", "read the Max console");
+		return tap.ok ? { ok: true, ...log.read(cmd.after) } : tap;
 	},
 };

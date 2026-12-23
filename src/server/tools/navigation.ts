@@ -6,32 +6,32 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { BridgeCommands } from "../../shared/bridge-contract.ts";
-import { BRIDGE_INFO, callBridge } from "../bridge-client.ts";
-import { describePatch, FULL } from "../patch-view.ts";
-import { posixPath, VOLUMES } from "../project-files.ts";
+import type { Bridge } from "../bridge-client.ts";
+import { describePatch } from "../patch-view.ts";
+import { patchOnDisk } from "../project-files.ts";
 import { fail, json, READ, WRITE } from "./tool.ts";
 
 // open_subpatcher / close_subpatcher → the level arrived at, as get_patch_context shows it.
 async function navigate<K extends "open_subpatcher" | "close_subpatcher">(
+	bridge: Bridge,
 	type: K,
 	params: BridgeCommands[K]["params"],
 ): Promise<CallToolResult> {
-	const reply = await callBridge(BRIDGE_INFO, type, params);
-	return reply.ok ? json(describePatch(reply.context, FULL)) : fail(reply.error, null);
+	const reply = await bridge.call(type, params);
+	return reply.ok ? json(describePatch(reply.context)) : fail(reply.error, null);
 }
 
 // list_patches / select_patch → the open patches, the target marked.
 async function patches<K extends "list_patches" | "select_patch">(
+	bridge: Bridge,
 	type: K,
 	params: BridgeCommands[K]["params"],
 ): Promise<CallToolResult> {
-	const reply = await callBridge(BRIDGE_INFO, type, params);
-	if (!reply.ok) return fail(reply.error, null);
-	const onDisk = (path: string | null) => (path === null ? null : posixPath(path, VOLUMES));
-	return json({ patches: reply.patches.map((patch) => ({ ...patch, path: onDisk(patch.path) })) });
+	const reply = await bridge.call(type, params);
+	return reply.ok ? json({ patches: reply.patches.map(patchOnDisk) }) : fail(reply.error, null);
 }
 
-export function registerNavigationTools(server: McpServer): void {
+export function registerNavigationTools(server: McpServer, bridge: Bridge): void {
 	server.registerTool(
 		"list_patches",
 		{
@@ -41,7 +41,7 @@ export function registerNavigationTools(server: McpServer): void {
 			inputSchema: z.strictObject({}),
 			annotations: READ,
 		},
-		async () => patches("list_patches", {}),
+		async () => patches(bridge, "list_patches", {}),
 	);
 
 	server.registerTool(
@@ -49,11 +49,11 @@ export function registerNavigationTools(server: McpServer): void {
 		{
 			title: "Choose patch",
 			description:
-				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Edits never move to another patch by themselves: when the chosen one is closed, they are refused. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
+				"Lock edits to the open patch with this `title` (from list_patches) instead of the window the user focused last; null goes back to following focus. Either way you are at the top level of the patch afterwards. Edits never move to another patch by themselves: when the chosen one is closed, they are refused. Returns the open patches. When two have the same title, choose one with open_patch and its path.",
 			inputSchema: z.strictObject({ title: z.string().nullable().describe("Exact title from list_patches, or null") }),
 			annotations: WRITE,
 		},
-		async ({ title }) => patches("select_patch", { title, path: null }),
+		async ({ title }) => patches(bridge, "select_patch", { title, path: null }),
 	);
 
 	server.registerTool(
@@ -65,7 +65,7 @@ export function registerNavigationTools(server: McpServer): void {
 			inputSchema: z.strictObject({ id: z.string().describe("Id of the subpatcher box") }),
 			annotations: WRITE,
 		},
-		async (p) => navigate("open_subpatcher", p),
+		async (p) => navigate(bridge, "open_subpatcher", p),
 	);
 
 	server.registerTool(
@@ -76,6 +76,6 @@ export function registerNavigationTools(server: McpServer): void {
 			inputSchema: z.strictObject({}),
 			annotations: WRITE,
 		},
-		async () => navigate("close_subpatcher", {}),
+		async () => navigate(bridge, "close_subpatcher", {}),
 	);
 }

@@ -29,8 +29,8 @@ function boxesOf(target: Patcher, wanted: ScriptRef[]): { node: Maxobj[]; compil
 	};
 }
 
-export const scriptCommands: Handlers<"get_running" | "control_script" | "compile_script"> = {
-	get_running(cmd) {
+export const scriptCommands: Handlers<"get_script_state" | "control_script" | "compile_script"> = {
+	get_script_state(cmd) {
 		const found = needTarget();
 		if (!found.ok) return found;
 		const { node } = boxesOf(found.target.p, cmd.scripts);
