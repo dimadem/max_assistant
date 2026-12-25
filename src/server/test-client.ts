@@ -5,7 +5,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { type CallToolResult, InMemoryTransport, type Transport } from "@modelcontextprotocol/server";
 import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { Bridge } from "./bridge-client.ts";
@@ -55,18 +55,21 @@ async function connect(transport: Transport, revision: Revision) {
 	return { request, call };
 }
 
+/** Folders that are not there: install_bridge finds nothing to copy. */
+const NOWHERE = { bundled: "/no such package", maxUser: "/no such Max 9" };
+
 /** The server in the process of the test, over this bridge. */
 export async function openServer(bridge: Bridge, revision: Revision) {
 	const [client, server] = InMemoryTransport.createLinkedPair();
-	serveStdio(() => createServer(bridge), { transport: server });
+	serveStdio(() => createServer(bridge, NOWHERE), { transport: server });
 	return connect(client, revision);
 }
 
-/** The server as a client starts it: a process of its own, over stdio, with the bridge of `infoPath`. */
+/** The server as a client starts it: a process of its own, over stdio, with the bridge of `infoPath` and its folder as the home folder. */
 export async function startServer(infoPath: string, revision: Revision) {
 	const server = spawn("bun", [join(import.meta.dir, "mcp-server.ts")], {
 		stdio: ["pipe", "pipe", "inherit"],
-		env: { ...process.env, MAX_BRIDGE_INFO: infoPath },
+		env: { ...process.env, MAX_BRIDGE_INFO: infoPath, HOME: dirname(infoPath) },
 	});
 	const client = await connect(new StdioServerTransport(server.stdout, server.stdin), revision);
 	return { ...client, stop: () => server.kill() };

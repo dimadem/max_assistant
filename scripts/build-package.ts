@@ -7,31 +7,17 @@
  * Run: `bun run build:package`. Needs `zip`, which macOS has.
  */
 
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { copyFiles, packageFiles } from "../src/server/package-files.ts";
 import { DIST, fail, ROOT, readRelease } from "./release.ts";
-
-const CONTENT = [
-	"package-info.json",
-	"extras",
-	"patchers",
-	"javascript",
-	"code",
-	".claude-plugin",
-	"skills",
-	"README.md",
-	"LICENSE",
-	"THIRD_PARTY_LICENSES.txt",
-] as const;
 
 const { name, version } = readRelease();
 
 const stage = join(DIST, "package");
 const folder = join(stage, name);
 rmSync(stage, { recursive: true, force: true });
-mkdirSync(folder, { recursive: true });
-for (const item of CONTENT)
-	cpSync(join(ROOT, item), join(folder, item), { recursive: true, filter: (path) => !path.endsWith(".DS_Store") });
+copyFiles(packageFiles(ROOT), ROOT, folder);
 
 const output = join(DIST, `${name}-${version}.zip`);
 rmSync(output, { force: true });

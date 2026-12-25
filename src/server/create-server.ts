@@ -13,10 +13,11 @@ import { registerConsoleTools } from "./tools/console.ts";
 import { registerDocsTools } from "./tools/docs.ts";
 import { registerEditingTools } from "./tools/editing.ts";
 import { registerFileTools } from "./tools/files.ts";
+import { type InstallPlaces, registerInstallTool } from "./tools/install.ts";
 import { registerNavigationTools } from "./tools/navigation.ts";
 import { registerReadingTools } from "./tools/reading.ts";
 
-export function createServer(bridge: Bridge): McpServer {
+export function createServer(bridge: Bridge, places: InstallPlaces): McpServer {
 	const server = new McpServer(
 		{ name: "max-msp", title: "Max Assistant", version: packageInfo.version },
 		{ instructions: INSTRUCTIONS },
@@ -29,6 +30,7 @@ export function createServer(bridge: Bridge): McpServer {
 	registerFileTools(server, bridge);
 	registerDocsTools(server);
 	registerEditingTools(server, bridge);
+	registerInstallTool(server, places);
 	registerResources(server, bridge);
 	registerPrompts(server);
 	return server;

@@ -23,6 +23,8 @@ Files: edit the patch, its abstractions and scripts on disk with your own file t
 - Before writing a .maxpat check \`unsaved\`: Max replaces its unsaved changes with your file. If true: the patch → save_patch, then read the file again; an abstraction → ask the user.
 - Writing a .maxpat, reload_patch (restarts the whole patch), restart_script and open_patch touch what is running: tell the user first.
 
+Bridge: the tools reach Max through a bridge the user opens there (Extras > Max Assistant Bridge); the documentation tools work without it. When it is not installed, or older than this server, install_bridge puts the matching one into the user's Max folder: ask them first, then pass on its \`next\`. Never start or quit Max yourself.
+
 Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
 Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the content ('1 10, 0 500'); comments box:'comment'. Hand-typed messages read back empty.
 Ids: varnames or stable obj-<n>. Ports are 0-indexed from the left; their number is in get_object_docs, not in the live patch. If Max refuses a cord, the error has the documented \`ports\` of both objects. Signal objects end with ~; ezdac~/dac~ inlets are left/right.

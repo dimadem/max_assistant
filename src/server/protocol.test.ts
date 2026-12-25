@@ -38,6 +38,7 @@ const TOOLS: [string, object, string][] = [
 	["connect_objects", WRITE, "from outlet to inlet"],
 	["disconnect_objects", DESTROY, "from outlet to inlet"],
 	["delete_object", DESTROY, "id"],
+	["install_bridge", DESTROY, ""],
 ];
 
 interface Tool {

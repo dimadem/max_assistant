@@ -83,7 +83,12 @@ server's `instructions`, so every client gets them.
   `.bridge.json` in its own package folder when the variable is not set. The Claude
   Desktop extension and the Claude Code plugin set it to
   `~/Documents/Max 9/Packages/max_assistant/.bridge.json`, so they need the package
-  installed there.
+  installed there: `install_bridge` does it, see
+  [Installing the bridge](#installing-the-bridge).
+- **Which Node.** The Claude Code plugin starts the server with `sh code/mcp-server.sh`:
+  under the `node` on `PATH`, or when there is none of 22.13 or later, under the one inside
+  Max. It writes nothing to stdout, which is the server's. Claude Desktop brings a Node of
+  its own.
 - **The token** every command carries is in `.bridge-token` beside it. The server
   makes it at the first command (Max's `[v8]` has no secure random numbers); the
   bridge only reads it, anew for every request.
@@ -110,6 +115,7 @@ src/                    by where the code runs
     bridge-client.ts    `Bridge`: calls it, if it is of the same version; time limit, errors
     bridge-token.ts     the token: makes .bridge-token, or reads it
     package-root.ts     the package folder: nearest ancestor with package-info.json
+    package-files.ts    what is shipped of it: for the archives and install_bridge
     patch-view.ts       the patch as the model sees it; warnings: feedback loops, jbogus objects
     max-paths.ts        where Max is on macOS and Windows, Max paths ↔ system paths
     project-files.ts    the .maxproj around a patch, the file a script box runs
@@ -129,6 +135,7 @@ src/                    by where the code runs
       editing.ts        create / connect / disconnect / delete: box specs, answers
       console.ts        get_console: bridge console log → tool answer
       audio.ts          measure_audio (meter readings → dBFS, findings), set_audio
+      install.ts        install_bridge: this server's package → Max's Packages folder
     fake-bridge.ts      test-only: a bridge without Max, its answers typed by the contract
     test-client.ts      test-only: a client of either protocol revision, of a server in the test or in a process
   bridge/               the script in Max's [v8] (own tsconfig.json: no DOM, no Node, no Bun)
@@ -167,6 +174,7 @@ scripts/
   check-node.ts         start the built server under Node and ask it for its tools
 .github/workflows/      CI, release on a tag
 code/mcp-server.js      built — the MCP server for any client
+code/mcp-server.sh      starts it under the first Node that will do (Claude Code plugin)
 javascript/max_assistant.bridge.js  built — loaded by [v8] (Max finds it by name on its search path)
 THIRD_PARTY_LICENSES.txt  built — the licenses of the libraries inlined in the server
 patchers/max_assistant.bridge.maxpat  the bridge abstraction
@@ -205,7 +213,7 @@ them with the change of `src/` they come from, or after it.
 | `bun run build:bridge`  | `src/bridge/bridge.ts` → `javascript/max_assistant.bridge.js` (IIFE for `[v8]`) |
 | `bun run build:mcp`     | `src/server/mcp-server.ts` → `code/mcp-server.js` (for Node), and `THIRD_PARTY_LICENSES.txt` |
 | `bun run build:package` | `build`, then `dist/max_assistant-<version>.zip`: the Max package without the sources, a Claude Code plugin too (needs `zip`) |
-| `bun run build:mcpb`    | `build:mcp`, then `dist/max_assistant-<version>.mcpb`: the Claude Desktop extension (an MCP Bundle: `manifest.json` + the built server) |
+| `bun run build:mcpb`    | `build:mcp`, then `dist/max_assistant-<version>.mcpb`: the Claude Desktop extension (an MCP Bundle: `manifest.json` + the Max package, with the built server) |
 | `bun run typecheck`     | all three [configurations](#conventions)                    |
 | `bun run check`         | biome: lint, format and import order, with fixes (`lint`, `format`: one of them) |
 | `bun test`              | the tests; those that read Max's reference pages are skipped without Max |
@@ -318,6 +326,7 @@ have to be absolute.
 | `connect_objects(from, outlet, to, inlet)` | write | add a patchcord |
 | `disconnect_objects(from, outlet, to, inlet)` | destructive | remove a patchcord |
 | `delete_object(id)` | destructive | remove a box and its patchcords |
+| `install_bridge` | destructive | copy the Max package of this server into the user's Packages folder. Answers `{result: installed \| updated \| current, from, version, path, next}`; `from` is the version that was there or `null`, `next` what the user has to do in Max. Needs no bridge |
 
 Every edit answers with the `patch` and the `level` it went to, and with `warnings`
 when there are any: signal feedback loops without a delay ("infinite recursion") and
@@ -443,6 +452,26 @@ What is lost, for good:
 - The text is rebuilt from Max atoms, not copied: commas and quotes are gone, numbers are
   reformatted (`0.5` → `0.5000`), 2048 characters at most.
 - Lines printed while the script is broken or reloading.
+
+### Installing the bridge
+
+The server is always shipped inside a whole Max package — the plugin, the `.zip` and the
+`.mcpb` alike — so `install_bridge` copies the one it is part of (`packageRoot`) to
+`Packages/max_assistant` in the user's `Max 9` folder. What belongs to the package is
+listed in `src/server/package-files.ts`, for the archives too.
+
+- **File by file.** Only files that differ are replaced, so Max does not load the others
+  again. All others in the folder stay: `.bridge.json`, `.bridge-token`, the user's own. A
+  file that a new version no longer has stays, too.
+- **Prepared outside `Packages`**, in a temporary folder beside it, then renamed into place:
+  a new package as a whole folder, an update file by file, `package-info.json` and the
+  bridge script last. When a rename fails, the files replaced before are put back. When the
+  server is killed in between, the old bridge script is still there, and the next call
+  finishes the update.
+- **Refused**, with nothing changed: the destination is a link (`bun run link:max`) or a git
+  repository with other files than the server's, is no Max Assistant package, or is newer
+  than the server; the server's own package is not complete; there is no `Max 9` folder.
+- It never starts or quits Max: `next` says what to ask the user for.
 
 ### Audio
 
@@ -642,6 +671,8 @@ nothing more. Not covered in either case:
   `@anthropic-ai/mcpb` only.
 - **The Claude Code plugin in a live session**: its manifests are validated, and it was
   installed from the package folder.
+- **`install_bridge` with a running Max**: tested on temporary folders only. That `[v8]`
+  reloads a script that was renamed into place, as it does one that was written, is assumed.
 - **CI on GitHub**: the workflows never ran there; `bun run ci` runs locally.
 - **Edits by hand and `unsaved`**: whether every edit the user makes marks the patch as
   modified.

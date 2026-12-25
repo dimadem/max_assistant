@@ -24,113 +24,87 @@ all works, with the list of tools, is in
 
 - Max 9.2 or later on macOS ([Windows](#windows) was never tested).
 - An MCP client: Claude Code, Codex, Claude Desktop or another one.
-- For the Claude Code plugin, [Node](https://nodejs.org) 22.13 or later on `PATH`.
-  The other ways of connecting an agent need no Node of your own.
 
-## 1. Install the package in Max
+Nothing else: the server runs under the Node that comes with Max or with Claude Desktop.
 
-**From the archive.** Take `max_assistant-….zip` from
-[Releases](https://github.com/dimadem/max_assistant/releases) and, in the folder
-you downloaded it to, unpack it into Max's Packages folder:
-
-```bash
-unzip max_assistant-*.zip -d ~/"Documents/Max 9/Packages"
-```
-
-If the browser has unpacked it already, move the folder `max_assistant` there.
-
-**From source.** Needs [Bun](https://bun.sh). This links the clone into the
-Packages folder, so keep the clone where it is; the built files are in it:
-
-```bash
-git clone https://github.com/dimadem/max_assistant.git
-cd max_assistant
-bun run link:max
-```
-
-Then restart Max, which loads packages at launch, open
-**Extras > Max Assistant Bridge** and keep that window open.
-
-## 2. Connect your agent
+## Install
 
 ### Claude Code
 
-**As a plugin**, from the folder of the package. The server is then always of the
-same version as the bridge in Max:
+1. Install the plugin:
 
-```bash
-claude plugin marketplace add ~/"Documents/Max 9/Packages/max_assistant"
-claude plugin install max-assistant@max-assistant
-```
+   ```bash
+   claude plugin marketplace add dimadem/max_assistant
+   ```
 
-Start a new session. Beside the tools the plugin has two skills: `max-setup`
-(installation, updates, repair) and `max-project` (developing the files of a Max
-project). Installing it was checked, working with it in a live session not yet.
+   ```bash
+   claude plugin install max-assistant@max-assistant
+   ```
 
-The plugin can also come from GitHub, with this in place of the first command;
-package and plugin are then [updated](#updating) one by one:
+2. Start a new session and ask: **"Connect to Max."** The agent asks for your
+   agreement and puts the bridge into Max's Packages folder.
+3. Restart Max, once, and open **Extras > Max Assistant Bridge**.
 
-```bash
-claude plugin marketplace add dimadem/max_assistant
-```
-
-**By hand**, without the skills and without a Node of your own:
-
-```bash
-claude mcp add --scope user max-msp -- \
-  "/Applications/Max.app/Contents/Resources/C74/packages/Node for Max/source/bin/osx/node/node" \
-  "$HOME/Documents/Max 9/Packages/max_assistant/code/mcp-server.js"
-```
-
-### Codex
-
-This adds the server to `~/.codex/config.toml` (checked with Codex 0.179); run it
-once:
-
-```bash
-cat >> ~/.codex/config.toml <<EOF
-
-[mcp_servers.max-msp]
-command = "/Applications/Max.app/Contents/Resources/C74/packages/Node for Max/source/bin/osx/node/node"
-args = ["$HOME/Documents/Max 9/Packages/max_assistant/code/mcp-server.js"]
-default_tools_approval_mode = "approve"
-EOF
-```
-
-With the last setting Codex runs every tool of this server without asking;
-without it, it cancels the deletion of objects.
+From then on, open **Extras > Max Assistant Bridge** whenever you want to work with
+the agent, and keep that window open.
 
 ### Claude Desktop
 
-**As an extension.** Take `max_assistant-….mcpb` from
-[Releases](https://github.com/dimadem/max_assistant/releases) and install it under
-Settings > Extensions > Advanced settings > Install Extension… It holds the server
-only: the package has to be in Max as well. Not verified yet in Claude Desktop.
+1. Download `max_assistant-….mcpb` from
+   [Releases](https://github.com/dimadem/max_assistant/releases) and install it under
+   Settings > Extensions > Advanced settings > Install Extension…
+2. Go on with steps 2 and 3 above, in a new chat.
 
-**By hand**, in `~/Library/Application Support/Claude/claude_desktop_config.json`,
-with your home folder in place of `/Users/you`:
+Not verified yet in Claude Desktop.
 
-```json
-{
-  "mcpServers": {
-    "max-msp": {
-      "command": "/Applications/Max.app/Contents/Resources/C74/packages/Node for Max/source/bin/osx/node/node",
-      "args": ["/Users/you/Documents/Max 9/Packages/max_assistant/code/mcp-server.js"]
-    }
-  }
-}
-```
+### Codex and other clients
 
-Restart Claude Desktop. Other MCP clients take the same command and argument.
+These start the server from the package in Max, so the package comes first.
 
-## 3. Check that it works
+1. Download `max_assistant-….zip` from
+   [Releases](https://github.com/dimadem/max_assistant/releases), unpack it, and move the
+   folder `max_assistant` into `Documents/Max 9/Packages`.
+2. Restart Max and open **Extras > Max Assistant Bridge**.
+3. Add the server to your client. For Codex, run this once; it adds the server to
+   `~/.codex/config.toml` (checked with Codex 0.179):
+
+   ```bash
+   cat >> ~/.codex/config.toml <<EOF
+
+   [mcp_servers.max-msp]
+   command = "/Applications/Max.app/Contents/Resources/C74/packages/Node for Max/source/bin/osx/node/node"
+   args = ["$HOME/Documents/Max 9/Packages/max_assistant/code/mcp-server.js"]
+   default_tools_approval_mode = "approve"
+   EOF
+   ```
+
+   With the last setting Codex runs every tool of this server without asking;
+   without it, it cancels the deletion of objects.
+
+   Other MCP clients take the same command and argument. Most of them read JSON;
+   put your home folder in place of `/Users/you`:
+
+   ```json
+   {
+     "mcpServers": {
+       "max-msp": {
+         "command": "/Applications/Max.app/Contents/Resources/C74/packages/Node for Max/source/bin/osx/node/node",
+         "args": ["/Users/you/Documents/Max 9/Packages/max_assistant/code/mcp-server.js"]
+       }
+     }
+   }
+   ```
+
+To run it from a clone, see
+[CONTRIBUTING.md](https://github.com/dimadem/max_assistant/blob/main/CONTRIBUTING.md).
+
+### Check that it works
 
 Click a patch in Max, then ask the agent:
 
 > What is in my Max patch?
 
-It should name the title of that window and list the objects in it. If it says that
-the Max bridge is not running, or has no Max tools at all, see
+It should name the title of that window and list the objects in it. If not, see
 [Troubleshooting](#troubleshooting).
 
 ## Using it
@@ -177,22 +151,11 @@ patch's project. It may then run code it wrote itself, with your rights: read
   claude plugin install max-assistant@max-assistant --config allow_scripts=true
   ```
 
-- **Claude Code, by hand**: add the server anew, with the variable
-  `MAX_ALLOW_SCRIPTS`:
-
-  ```bash
-  claude mcp remove max-msp
-  claude mcp add --scope user max-msp -e MAX_ALLOW_SCRIPTS=1 -- \
-    "/Applications/Max.app/Contents/Resources/C74/packages/Node for Max/source/bin/osx/node/node" \
-    "$HOME/Documents/Max 9/Packages/max_assistant/code/mcp-server.js"
-  ```
-
 - **Codex**: the line `env = { MAX_ALLOW_SCRIPTS = "1" }` under
   `[mcp_servers.max-msp]`.
 - **Claude Desktop, extension**: the switch **Allow project scripts** in its
   settings.
-- **Claude Desktop, by hand**: `"env": { "MAX_ALLOW_SCRIPTS": "1" }` next to
-  `"args"`.
+- **Other clients**: `"env": { "MAX_ALLOW_SCRIPTS": "1" }` next to `"args"`.
 
 Then start a new session, or restart Claude Desktop.
 
@@ -237,31 +200,29 @@ The whole list, with what is not closed, is in
 Bridge and server have to be of one version; otherwise nothing is sent to Max, and
 the error says which of the two is older.
 
-1. The package. From the archive: delete the folder `max_assistant` in
-   `~/Documents/Max 9/Packages` and unpack the new archive as in
-   [step 1](#1-install-the-package-in-max). From source:
+- **Claude Code**: update the plugin, start a new session and ask the agent to update
+  the bridge.
 
-   ```bash
-   git -C ~/"Documents/Max 9/Packages/max_assistant" pull
-   ```
+  ```bash
+  claude plugin marketplace update max-assistant
+  ```
 
-2. Restart Max and open **Extras > Max Assistant Bridge**.
-3. The server. When it runs from the folder of the package (the plugin installed
-   from there, Codex, by hand), a new session is enough. The plugin from GitHub
-   needs these, then a new session:
+  ```bash
+  claude plugin update max-assistant@max-assistant
+  ```
 
-   ```bash
-   claude plugin marketplace update max-assistant
-   claude plugin update max-assistant@max-assistant
-   ```
+- **Claude Desktop**: install the new `.mcpb` and ask the agent to update the bridge.
+- **Codex and other clients**: put the folder of the new archive in place of the old
+  one and start a new session.
 
-   For the Claude Desktop extension, install the new `.mcpb`.
+Then close **Extras > Max Assistant Bridge** in Max and open it again. Save your
+patches first: a running Max loads the new bridge at once.
 
 ## Troubleshooting
 
 - **"The Max bridge is not running."** Is Max running, with
-  **Extras > Max Assistant Bridge** open? Without that entry in the menu the
-  package is not in the Packages folder, or Max was not restarted. If the window
+  **Extras > Max Assistant Bridge** open? Without that entry in the menu, restart Max;
+  if it is still missing, ask the agent to install the bridge. If the window
   is open, another bridge took over and is closed by now: close the window and
   open it again.
 - **"Nothing was sent to Max", with two version numbers.** See
@@ -270,8 +231,9 @@ the error says which of the two is older.
   showing a dialog. The command may have run: have the agent read the patch
   before it repeats it.
 - **The agent has no Max tools.** The server did not start. In Claude Code `/mcp`
-  shows its state. The plugin needs `node --version` to say 22.13 or later;
-  without a Node of your own, add the server [by hand](#claude-code).
+  shows its state. The plugin uses your Node if it is 22.13 or later, otherwise the one
+  in `/Applications/Max.app`: with Max somewhere else, install
+  [Node](https://nodejs.org).
 - **"Edits go to the patch …, but it is not open."** Open it again, name another
   patch, or ask the agent to follow your focus.
 - **A patch is missing from the agent's list.** It was opened while Max was in the
@@ -281,11 +243,10 @@ the error says which of the two is older.
 
 ## Windows
 
-Not tested: neither the bridge nor the server was ever run there. The package goes
-into `Documents\Max 9\Packages` of your user folder. Use a Node 22.13 or later of
-your own, and in Claude Code add the server by hand, with the path of
-`code\mcp-server.js` in the package: the plugin finds the bridge through the
-variable `HOME`, which Windows itself does not set. If Max is not installed in
+Not tested: neither the bridge nor the server was ever run there, and the Claude Code
+plugin does not work. Install it as for
+[other clients](#codex-and-other-clients), with a Node 22.13 or later of your own as the
+command and the path of `code\mcp-server.js` in the package. If Max is not installed in
 `\Program Files\Cycling '74\Max 9`, the documentation tools find nothing.
 
 ## Names

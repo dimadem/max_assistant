@@ -75,7 +75,7 @@ test("a connection that breaks before the answer, or in the middle of it: the co
 test("an older bridge gets no command: the package is to be updated", async () => {
 	const error = await errorWith(JSON.stringify({ port, version: BRIDGE_VERSION - 1 }));
 	expect(error).toContain(`the Max bridge (version ${BRIDGE_VERSION - 1}) is older`);
-	expect(error).toContain("Update the Max Assistant package");
+	expect(error).toContain("Update the Max Assistant package with the tool install_bridge");
 	expect(error).toContain("close Extras > Max Assistant Bridge and open it again");
 	expect(max.seen).toEqual([]);
 });
@@ -93,6 +93,7 @@ test("a newer bridge gets no command: the server is to be updated and restarted"
 	const error = await errorWith(JSON.stringify({ port, version: BRIDGE_VERSION + 1 }));
 	expect(error).toContain(`this MCP server (version ${BRIDGE_VERSION}) is older`);
 	expect(error).toContain("Update the MCP server and restart it");
+	expect(error).not.toContain("install_bridge");
 	expect(max.seen).toEqual([]);
 });
 

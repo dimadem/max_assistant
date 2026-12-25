@@ -19,7 +19,8 @@ export interface Bridge {
 	call<K extends BridgeCommand>(type: K, params: BridgeCommands[K]["params"]): Promise<BridgeReply<K>>;
 }
 
-const NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge.";
+const NOT_RUNNING =
+	"The Max bridge is not running. In Max, open Extras > Max Assistant Bridge. If the Extras menu has no such entry, the bridge is not installed: the tool install_bridge does it, once the user agrees.";
 const MAY_HAVE_RUN = "The command may have run all the same: read the patch before you repeat it.";
 
 /** .bridge.json; `null` when there is none or it is not a bridge's. `version` is `null` in that of a bridge before 41. */
@@ -39,7 +40,7 @@ function versionMismatch(bridge: number | null): string | null {
 	if (bridge === BRIDGE_VERSION) return null;
 	if (bridge !== null && bridge > BRIDGE_VERSION)
 		return `Nothing was sent to Max: this MCP server (version ${BRIDGE_VERSION}) is older than the Max bridge (version ${bridge}). Update the MCP server and restart it (restart the session of the MCP client).`;
-	return `Nothing was sent to Max: the Max bridge (version ${bridge ?? "unknown"}) is older than this MCP server (version ${BRIDGE_VERSION}). Update the Max Assistant package, then in Max close Extras > Max Assistant Bridge and open it again.`;
+	return `Nothing was sent to Max: the Max bridge (version ${bridge ?? "unknown"}) is older than this MCP server (version ${BRIDGE_VERSION}). Update the Max Assistant package with the tool install_bridge, once the user agrees, then in Max close Extras > Max Assistant Bridge and open it again.`;
 }
 
 const failure = (error: string): BridgeFailure => ({ ok: false, error });

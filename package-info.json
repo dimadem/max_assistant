@@ -1,7 +1,7 @@
 {
 	"name": "max_assistant",
 	"displayname": "Max Assistant",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"author": "Dima Dem",
 	"description": "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max 9.2+: an MCP server and its bridge in Max.",
 	"tags": ["ai", "mcp", "assistant", "scripting"],

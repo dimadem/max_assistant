@@ -2,9 +2,9 @@
 	"manifest_version": "0.3",
 	"name": "max_assistant",
 	"display_name": "Max Assistant",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max 9.2+: an MCP server and its bridge in Max.",
-	"long_description": "MCP server for Cycling '74 Max. It reads the live patch, searches the object reference and the User Guide that ship with Max, and creates, connects and deletes boxes in the patch you are working on.\n\nRequires the Max Assistant package installed in Max 9.2 or later (`~/Documents/Max 9/Packages/max_assistant`) and **Extras > Max Assistant Bridge** open in Max. Made and tested on macOS; not tested on Windows.",
+	"long_description": "MCP server for Cycling '74 Max. It reads the live patch, searches the object reference and the User Guide that ship with Max, and creates, connects and deletes boxes in the patch you are working on.\n\nRequires Max 9.2 or later with the Max Assistant package (`~/Documents/Max 9/Packages/max_assistant`; the tool `install_bridge` puts it there) and **Extras > Max Assistant Bridge** open in Max. Made and tested on macOS; not tested on Windows.",
 	"author": {
 		"name": "Dima Dem"
 	},

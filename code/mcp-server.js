@@ -1,5 +1,6 @@
 // src/server/mcp-server.ts
-import { dirname as dirname5, join as join5 } from "node:path";
+import { homedir as homedir2 } from "node:os";
+import { dirname as dirname7, join as join7 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs
@@ -20301,7 +20302,7 @@ async function bridgeToken(path) {
 }
 
 // src/server/bridge-client.ts
-var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge.";
+var NOT_RUNNING = "The Max bridge is not running. In Max, open Extras > Max Assistant Bridge. If the Extras menu has no such entry, the bridge is not installed: the tool install_bridge does it, once the user agrees.";
 var MAY_HAVE_RUN = "The command may have run all the same: read the patch before you repeat it.";
 function readInfo(path) {
   try {
@@ -20320,7 +20321,7 @@ function versionMismatch(bridge) {
     return null;
   if (bridge !== null && bridge > BRIDGE_VERSION)
     return `Nothing was sent to Max: this MCP server (version ${BRIDGE_VERSION}) is older than the Max bridge (version ${bridge}). Update the MCP server and restart it (restart the session of the MCP client).`;
-  return `Nothing was sent to Max: the Max bridge (version ${bridge ?? "unknown"}) is older than this MCP server (version ${BRIDGE_VERSION}). Update the Max Assistant package, then in Max close Extras > Max Assistant Bridge and open it again.`;
+  return `Nothing was sent to Max: the Max bridge (version ${bridge ?? "unknown"}) is older than this MCP server (version ${BRIDGE_VERSION}). Update the Max Assistant package with the tool install_bridge, once the user agrees, then in Max close Extras > Max Assistant Bridge and open it again.`;
 }
 var failure = (error) => ({ ok: false, error });
 function isRefused(error) {
@@ -20373,7 +20374,7 @@ var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 var package_info_default = {
   name: "max_assistant",
   displayname: "Max Assistant",
-  version: "0.2.0",
+  version: "0.3.0",
   author: "Dima Dem",
   description: "Let any MCP agent (Claude Code, Codex, Claude Desktop) read and build patches in your running Max 9.2+: an MCP server and its bridge in Max.",
   tags: ["ai", "mcp", "assistant", "scripting"],
@@ -20404,6 +20405,8 @@ Files: edit the patch, its abstractions and scripts on disk with your own file t
 1. get_project_files — where they are. 2. Write a script → restart_script. Write a .maxpat → Max reads it itself: wait 2 s, read the patch anew (new ids). 3. get_console.
 - Before writing a .maxpat check \`unsaved\`: Max replaces its unsaved changes with your file. If true: the patch → save_patch, then read the file again; an abstraction → ask the user.
 - Writing a .maxpat, reload_patch (restarts the whole patch), restart_script and open_patch touch what is running: tell the user first.
+
+Bridge: the tools reach Max through a bridge the user opens there (Extras > Max Assistant Bridge); the documentation tools work without it. When it is not installed, or older than this server, install_bridge puts the matching one into the user's Max folder: ask them first, then pass on its \`next\`. Never start or quit Max yourself.
 
 Known Max 9.2 scripting quirk: 'flonum' is created as an INTEGER number box (can't output 0.5). For float control use message boxes ('0.5'), live.dial, or slider → scale.
 Boxes: object text like 'cycle~ 440'; message boxes use box:'message' with the content ('1 10, 0 500'); comments box:'comment'. Hand-typed messages read back empty.
@@ -21655,6 +21658,169 @@ function registerFileTools(server, bridge) {
   }, async ({ path }) => restartScript(bridge, path, PROCESS));
 }
 
+// src/server/tools/install.ts
+import {
+  existsSync as existsSync2,
+  lstatSync,
+  mkdirSync as mkdirSync2,
+  mkdtempSync,
+  readFileSync as readFileSync7,
+  readlinkSync,
+  realpathSync as realpathSync3,
+  renameSync,
+  rmSync
+} from "node:fs";
+import { dirname as dirname5, join as join5 } from "node:path";
+
+// src/server/package-files.ts
+import { copyFileSync, mkdirSync, readdirSync as readdirSync4, statSync as statSync3 } from "node:fs";
+import { basename as basename4, dirname as dirname4, join as join4 } from "node:path";
+var CONTENT = [
+  "package-info.json",
+  "extras",
+  "patchers",
+  "javascript",
+  "code",
+  ".claude-plugin",
+  "skills",
+  "README.md",
+  "LICENSE",
+  "THIRD_PARTY_LICENSES.txt"
+];
+function packageFiles(root) {
+  return CONTENT.flatMap((item) => statSync3(join4(root, item)).isDirectory() ? readdirSync4(join4(root, item), { recursive: true, encoding: "utf-8" }).map((name) => join4(item, name)) : [item]).filter((file) => basename4(file) !== ".DS_Store" && isFile(join4(root, file)));
+}
+function copyFiles(files, from, to) {
+  for (const file of files) {
+    mkdirSync(dirname4(join4(to, file)), { recursive: true });
+    copyFileSync(join4(from, file), join4(to, file));
+  }
+}
+
+// src/server/tools/install.ts
+var NAME = "max_assistant";
+var MANIFEST = "package-info.json";
+var LAST = [MANIFEST, join5("javascript", "max_assistant.bridge.js")];
+var NEXT = {
+  installed: "Ask the user to restart Max (it finds new packages at launch), then to open Extras > Max Assistant Bridge.",
+  updated: "Ask the user to close Extras > Max Assistant Bridge in Max and open it again.",
+  current: "Nothing had to be copied. If the bridge does not answer, ask the user to close Extras > Max Assistant Bridge in Max and open it again; if the Extras menu has no such entry, to restart Max first."
+};
+function packageVersion(folder) {
+  const path = join5(folder, MANIFEST);
+  if (!isFile(path))
+    return null;
+  const text = readFileSync7(path, "utf-8");
+  let info;
+  try {
+    info = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof info !== "object" || info === null || !("name" in info) || info.name !== NAME)
+    return null;
+  if (!("version" in info) || typeof info.version !== "string")
+    return null;
+  return /^\d+\.\d+\.\d+$/.test(info.version) ? info.version : null;
+}
+function isNewer(version, than) {
+  const other = than.split(".").map(Number);
+  const differences = version.split(".").map((part, i) => Number(part) - (other[i] ?? 0));
+  return (differences.find((difference) => difference !== 0) ?? 0) > 0;
+}
+function bundledFiles(root) {
+  try {
+    return packageFiles(root);
+  } catch {
+    return null;
+  }
+}
+var isSame = (a, b) => isFile(b) && readFileSync7(a).equals(readFileSync7(b));
+function replaceFiles(files, fresh, old, installed) {
+  const replaced = [];
+  try {
+    for (const file of files) {
+      mkdirSync2(dirname5(join5(installed, file)), { recursive: true });
+      renameSync(join5(fresh, file), join5(installed, file));
+      replaced.push(file);
+    }
+  } catch (e) {
+    const stuck = replaced.reverse().filter((file) => {
+      try {
+        if (isFile(join5(old, file)))
+          renameSync(join5(old, file), join5(installed, file));
+        else
+          rmSync(join5(installed, file));
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    if (stuck.length === 0)
+      throw new Error(`The package that was there is as before. ${e}`);
+    throw new Error(`The package there is now a mix of two versions: call install_bridge again. ${e}`);
+  }
+}
+function putInPlace(files, bundled, target) {
+  const packages = dirname5(target);
+  mkdirSync2(packages, { recursive: true });
+  const stage = mkdtempSync(join5(dirname5(realpathSync3(packages)), `.${NAME}-`));
+  try {
+    const fresh = join5(stage, "new");
+    copyFiles(files, bundled, fresh);
+    if (existsSync2(target)) {
+      const old = join5(stage, "old");
+      const before = files.filter((file) => isFile(join5(target, file)));
+      copyFiles(before, target, old);
+      replaceFiles(files, fresh, old, target);
+    } else
+      renameSync(fresh, target);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+function install({ bundled, maxUser }) {
+  const refuse = (why) => fail(`Nothing was installed: ${why}`, null);
+  const path = join5(maxUser, "Packages", NAME);
+  const version = packageVersion(bundled);
+  const files = bundledFiles(bundled);
+  if (version === null || files === null)
+    return refuse(`the Max package that belongs to this server is not complete in ${bundled}. Install the server anew, or the package by hand.`);
+  if (!existsSync2(maxUser))
+    return refuse(`there is no folder ${maxUser}. Max 9 makes it at its first start: ask the user to start Max once, then call install_bridge again.`);
+  const there = lstatSync(path, { throwIfNoEntry: false }) ?? null;
+  if (there?.isSymbolicLink())
+    return refuse(`${path} is a link to ${readlinkSync(path)}, a developer's copy. It has to be updated there.`);
+  const from = there === null ? null : packageVersion(path);
+  if (there !== null && from === null)
+    return refuse(`${path} exists, but its ${MANIFEST} is missing or not that of Max Assistant. Ask the user what it is, and to move it out of Packages.`);
+  if (from !== null && isNewer(from, version))
+    return refuse(`the package in ${path} (version ${from}) is newer than this MCP server (version ${version}). Update the MCP server and restart it (restart the session of the MCP client).`);
+  const changed = files.filter((file) => !isSame(join5(bundled, file), join5(path, file))).sort((a, b) => LAST.indexOf(a) - LAST.indexOf(b));
+  if (changed.length === 0)
+    return json({ result: "current", from, version, path, next: NEXT.current });
+  if (existsSync2(join5(path, ".git")))
+    return refuse(`${path} is a git repository, a developer's copy. It has to be updated with git.`);
+  putInPlace(changed, bundled, path);
+  const result = from === null ? "installed" : "updated";
+  return json({ result, from, version, path, next: NEXT[result] });
+}
+function installBridge(places) {
+  try {
+    return install(places);
+  } catch (e) {
+    return fail(`The Max package was not installed. ${e instanceof Error ? e.message : e}`, null);
+  }
+}
+function registerInstallTool(server, places) {
+  server.registerTool("install_bridge", {
+    title: "Install bridge",
+    description: "Install or update the bridge in Max: copies the Max Assistant package that came with this server into the user's Packages folder (Documents/Max 9/Packages/max_assistant). Works without a running bridge. Call it when the bridge is not installed (the Extras menu of Max has no Max Assistant Bridge) or a tool says that it is older than this server. It writes into the user's Max folder: say so and get their agreement first. A running Max reloads an updated bridge at once: have the user save their patches before. Replaces only the files of the package. Returns `result` (installed, updated, current), `from` (the version that was there, or null), `version`, `path` and `next`: what the user has to do in Max. Never start or quit Max yourself.",
+    inputSchema: strictObject({}),
+    annotations: DESTROY
+  }, async () => installBridge(places));
+}
+
 // src/server/tools/navigation.ts
 async function navigate(bridge, type, params) {
   const reply = await bridge.call(type, params);
@@ -21724,7 +21890,7 @@ function registerReadingTools(server, bridge) {
 }
 
 // src/server/create-server.ts
-function createServer(bridge) {
+function createServer(bridge, places) {
   const server = new McpServer({ name: "max-msp", title: "Max Assistant", version: package_info_default.version }, { instructions: INSTRUCTIONS });
   registerReadingTools(server, bridge);
   registerConsoleTools(server, bridge);
@@ -21733,28 +21899,30 @@ function createServer(bridge) {
   registerFileTools(server, bridge);
   registerDocsTools(server);
   registerEditingTools(server, bridge);
+  registerInstallTool(server, places);
   registerResources(server, bridge);
   registerPrompts(server);
   return server;
 }
 
 // src/server/package-root.ts
-import { existsSync as existsSync2 } from "node:fs";
-import { dirname as dirname4, join as join4 } from "node:path";
+import { existsSync as existsSync3 } from "node:fs";
+import { dirname as dirname6, join as join6 } from "node:path";
 function packageRoot(from) {
-  let dir = dirname4(from);
+  let dir = dirname6(from);
   while (true) {
-    if (existsSync2(join4(dir, "package-info.json")))
+    if (existsSync3(join6(dir, "package-info.json")))
       return dir;
-    const parent = dirname4(dir);
+    const parent = dirname6(dir);
     if (parent === dir)
-      return dirname4(from);
+      return dirname6(from);
     dir = parent;
   }
 }
 
 // src/server/mcp-server.ts
 var ANSWER_MS = 1e4;
-var root = packageRoot(dirname5(fileURLToPath(import.meta.url)));
-var bridge = createBridge(process.env["MAX_BRIDGE_INFO"] ?? join5(root, ".bridge.json"), ANSWER_MS);
-serveStdio(() => createServer(bridge));
+var root = packageRoot(dirname7(fileURLToPath(import.meta.url)));
+var bridge = createBridge(process.env["MAX_BRIDGE_INFO"] ?? join7(root, ".bridge.json"), ANSWER_MS);
+var places = { bundled: root, maxUser: maxFolders(process.platform, homedir2()).user };
+serveStdio(() => createServer(bridge, places));

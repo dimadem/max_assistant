@@ -1,6 +1,6 @@
 ---
 name: max-setup
-description: Install, update and repair Max Assistant, the link between the `max-msp` tools and Cycling '74 Max. Use when there are no `max-msp` tools, when one of them says that the Max bridge is not running, does not answer or is of another version than the MCP server, or when the user asks to install or update Max Assistant.
+description: Install, update and repair Max Assistant, the link between the `max-msp` tools and Cycling '74 Max. Use when there are no `max-msp` tools, when one of them says that the Max bridge is not running, does not answer or is of another version than the MCP server, or when the user asks to connect to Max, or to install or update Max Assistant.
 ---
 
 # Setting up Max Assistant
@@ -12,30 +12,25 @@ tools is in the rules the server sends.
 
 ## Install
 
-- macOS (Windows is not tested), Max 9.2 or later, and `node` 22.13 or later on `PATH` (it runs the
-  server).
-- The package, as the folder `~/Documents/Max 9/Packages/max_assistant`: unpacked from
-  `max_assistant-<version>.zip` of the
-  [Releases](https://github.com/dimadem/max_assistant/releases), or, from a clone with Bun, linked
-  by `bun run link:max`. Then restart Max: packages load at launch.
-- In Max: **Extras > Max Assistant Bridge** open. It must stay open while you work.
-- The plugin, best from that same folder: server and bridge are then always of one version.
+Needs macOS (Windows is not tested) and Max 9.2 or later, started at least once.
 
-  ```bash
-  claude plugin marketplace add ~/"Documents/Max 9/Packages/max_assistant"
-  claude plugin install max-assistant@max-assistant
-  ```
+1. Tell the user that the bridge goes into `Documents/Max 9/Packages/max_assistant` and get their
+   agreement. Have them save their patches if Max is running.
+2. Call `install_bridge`.
+3. Pass on its `next`: after a first install the user restarts Max once and opens
+   **Extras > Max Assistant Bridge**. They open it themselves whenever they want to work with you, and
+   it must stay open meanwhile. Never start or quit Max yourself.
+4. When they say it is open, call `list_patches` to check the connection.
 
-  This also moves a plugin that was installed from GitHub over to the folder. Restart the session.
+If it refuses, its error says why and what to do. Do not copy, move or delete the package yourself.
 
 ## Another version
 
 "Nothing was sent to Max" with two version numbers: the error says which half is older.
 
-- **The bridge**: put the folder of the newest release in place of the old one, restart Max and open
-  **Extras > Max Assistant Bridge** again.
-- **The server**: a plugin installed from the package folder needs only a new session. One from
-  GitHub: `claude plugin marketplace update max-assistant`, then
+- **The bridge**: `install_bridge`, as above; then the user closes and reopens
+  **Extras > Max Assistant Bridge**.
+- **The server**: `claude plugin marketplace update max-assistant`, then
   `claude plugin update max-assistant@max-assistant`, then a new session.
 
 ## The bridge is not running
@@ -43,8 +38,8 @@ tools is in the rules the server sends.
 The server is fine but cannot reach Max. Do not retry in a loop; ask the user to check, in this order:
 
 1. Max is running and **Extras > Max Assistant Bridge** is open.
-2. The Extras menu has that entry at all. If not, the package is not installed or Max was not
-   restarted after installing it.
+2. The Extras menu has that entry at all. If not, install the bridge as above; if it was installed
+   just now, Max has to be restarted.
 3. No other bridge took the connection over. The bridge that started last serves — for example one
    embedded in another patch (`[max_assistant.bridge]`) — and none does once that one is closed.
    Close and reopen **Max Assistant Bridge** to make it the last.
@@ -60,6 +55,6 @@ dialog. Then read the patch before you repeat an edit, or it may be there twice.
 
 ## There are no tools
 
-The server did not start: have the user run `/mcp` to see its status, and check that
-`node --version` is 22.13 or later. Without Node on `PATH` the server can run under the one inside
-Max: the README in the package has the command (Connect your agent > Claude Code, "By hand").
+The server did not start: have the user run `/mcp` to see its status. It runs under the `node` on
+`PATH` if that is 22.13 or later, otherwise under the one inside `/Applications/Max.app`. With neither,
+the user has to install Node or Max 9.2.
